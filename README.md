@@ -142,7 +142,9 @@ Pour que le cluster puisse tirer l'image du registry GitLab : créer un *deploy 
 | `helm-lint` | chaque pipeline | `helm lint --strict` + rendu de plusieurs configurations |
 | `build-image` | branche par défaut, tags `vX.Y.Z` | image → `$CI_REGISTRY_IMAGE:<sha ou tag>` (+ `latest` / `stable`) |
 | `helm-publish` | idem | chart OCI → `$CI_REGISTRY_IMAGE/charts/gamecupmanager` |
-| `deploy` | idem, **manuel**, si `KUBE_CONTEXT` est défini | `helm upgrade --install` |
+
+Le déploiement n'est pas automatisé : il se fait à la main avec `helm` (section précédente),
+à partir de la chart publiée. La version exacte est affichée à la fin du job `helm-publish`.
 
 Versions : un tag `v1.2.0` publie la chart `1.2.0` avec l'image `:v1.2.0` ; la branche par
 défaut publie `<version de Chart.yaml>-dev.<n° de pipeline>` avec l'image `:<sha>`.
@@ -151,10 +153,7 @@ L'`appVersion` de la chart pointe toujours vers l'image construite dans le même
 Prérequis côté GitLab :
 
 - Container Registry activé sur le projet ;
-- un runner Docker en mode *privileged* (docker-in-docker) pour `build-image` ;
-- pour `deploy` : l'[agent GitLab pour Kubernetes](https://docs.gitlab.com/user/clusters/agent/)
-  autorisé sur ce projet, et les variables CI/CD `KUBE_CONTEXT` (`groupe/projet:nom-agent`),
-  `KUBE_NAMESPACE` (optionnel) et `HELM_VALUES_FILE` (variable de type *File*).
+- un runner Docker en mode *privileged* (docker-in-docker) pour `build-image`.
 
 Réseau interne sans accès Internet : définir `NODE_IMAGE` (miroir ou Dependency Proxy),
 remplacer `HELM_IMAGE` et les images `node`/`docker` du pipeline par leurs miroirs, et

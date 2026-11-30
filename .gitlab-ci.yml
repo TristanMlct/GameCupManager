@@ -3,19 +3,17 @@
 #   test     : types + tests unitaires, lint de la chart Helm
 #   build    : image Docker → $CI_REGISTRY_IMAGE
 #   publish  : chart Helm (OCI) → $CI_REGISTRY_IMAGE/charts/gamecupmanager
-#   deploy   : helm upgrade --install (manuel, si KUBE_CONTEXT est défini)
+#
+# Le déploiement se fait à la main avec helm (voir README).
 #
 # Publication sur la branche par défaut (version de chart X.Y.Z-dev.<n>)
 # et sur les tags vX.Y.Z (version de chart X.Y.Z).
 #
 # Variables CI/CD optionnelles (Settings > CI/CD > Variables) :
 #   NODE_IMAGE        image Node de base (ex. via le Dependency Proxy)
-#   KUBE_CONTEXT      contexte de l'agent GitLab pour Kubernetes (groupe/projet:agent)
-#   KUBE_NAMESPACE    namespace cible (défaut : gamecupmanager)
-#   HELM_VALUES_FILE  variable de type « File » contenant les values de production
 # =============================================================================
 
-stages: [test, build, publish, deploy]
+stages: [test, build, publish]
 
 variables:
   HELM_IMAGE: alpine/helm:3.19.0
@@ -95,34 +93,4 @@ helm-publish:
     - helm package $CHART_DIR --version "$CHART_VERSION" --app-version "$APP_VERSION"
     - echo "$CI_REGISTRY_PASSWORD" | helm registry login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
     - helm push "$CHART_NAME-$CHART_VERSION.tgz" "$CHART_REPO"
-    - echo "CHART_VERSION=$CHART_VERSION" > chart.env
     - echo "Chart publiée : $CHART_REPO/$CHART_NAME --version $CHART_VERSION"
-  artifacts:
-    reports:
-      dotenv: chart.env
-
-# ----------------------------------------------------------------------------- deploy
-
-deploy:
-  stage: deploy
-  extends: .helm
-  needs: [helm-publish]
-  rules:
-    - if: $KUBE_CONTEXT == null || $KUBE_CONTEXT == ""
-      when: never
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
-      when: manual
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      when: manual
-  environment:
-    name: production
-  script:
-    - echo "$CI_REGISTRY_PASSWORD" | helm registry login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
-    - >
-      helm upgrade --install gamecupmanager "$CHART_REPO/$CHART_NAME"
-      --version "$CHART_VERSION"
-      --namespace "${KUBE_NAMESPACE:-gamecupmanager}" --create-namespace
-      --kube-context "$KUBE_CONTEXT"
-      ${HELM_VALUES_FILE:+-f "$HELM_VALUES_FILE"}
-      --set image.repository="$CI_REGISTRY_IMAGE"
-      --wait --timeout 10m

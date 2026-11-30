@@ -1,6 +1,5 @@
 # Exemple de values pour la production.
-# À adapter puis à fournir à la CI (variable « File » HELM_VALUES_FILE)
-# ou à passer à helm avec -f.
+# À copier (ex. values-production.yaml), adapter, puis passer à helm avec -f.
 
 image:
   repository: registry.gitlab.example.com/groupe/gamecupmanager

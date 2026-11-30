@@ -1,0 +1,49 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createSession, gitlabEnabled, isAllowedAdmin } from "@/lib/auth";
+
+function fail(reason: string) {
+  const url = new URL("/login", process.env.APP_URL);
+  url.searchParams.set("erreur", reason);
+  const res = NextResponse.redirect(url);
+  res.cookies.delete("tm_oauth_state");
+  return res;
+}
+
+export async function GET(req: NextRequest) {
+  if (!gitlabEnabled()) return fail("La connexion GitLab n'est pas configurée.");
+
+  const code = req.nextUrl.searchParams.get("code");
+  const state = req.nextUrl.searchParams.get("state");
+  if (!code || !state || state !== req.cookies.get("tm_oauth_state")?.value) {
+    return fail("Échec de la connexion GitLab (état invalide), veuillez réessayer.");
+  }
+
+  const tokenRes = await fetch(new URL("/oauth/token", process.env.GITLAB_URL), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: process.env.GITLAB_CLIENT_ID!,
+      client_secret: process.env.GITLAB_CLIENT_SECRET!,
+      code,
+      grant_type: "authorization_code",
+      redirect_uri: `${process.env.APP_URL}/api/auth/gitlab/callback`,
+    }),
+  });
+  if (!tokenRes.ok) return fail("GitLab a refusé l'échange du code d'autorisation.");
+  const { access_token } = (await tokenRes.json()) as { access_token: string };
+
+  const userRes = await fetch(new URL("/api/v4/user", process.env.GITLAB_URL), {
+    headers: { Authorization: `Bearer ${access_token}` },
+  });
+  if (!userRes.ok) return fail("Impossible de récupérer le profil GitLab.");
+  const user = (await userRes.json()) as { username: string; name: string };
+
+  if (!isAllowedAdmin(user.username)) {
+    return fail(`Le compte « ${user.username} » n'est pas administrateur.`);
+  }
+
+  await createSession({ username: user.username, name: user.name });
+  const res = NextResponse.redirect(new URL("/admin", process.env.APP_URL));
+  res.cookies.delete("tm_oauth_state");
+  return res;
+}

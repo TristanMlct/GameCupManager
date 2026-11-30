@@ -1,0 +1,189 @@
+/**
+ * Calcul des classements — fonctions pures, sans accès à la base.
+ *
+ *  1. Manche  : on trie les scores selon le type de jeu ; rang « olympique »
+ *               (ex æquo = même rang, le suivant saute : 1, 1, 3).
+ *               Points de manche = N − rang + 1 (N = joueurs ayant un score).
+ *  2. Session : somme des points de manche × coefficient.
+ *  3. Global  : chaque session terminée rapporte des points selon la place
+ *               finale (25-18-15-…), on additionne les meilleures sessions.
+ */
+import {
+  BEST_SESSIONS_COUNT,
+  SESSION_PARTICIPATION_POINTS,
+  SESSION_RANK_POINTS,
+} from "./config";
+
+export type ScoreType = "HIGHER_WINS" | "LOWER_WINS" | "RANK";
+
+const EPSILON = 1e-9;
+
+export const round2 = (x: number) => Math.round(x * 100) / 100;
+
+/** Attribue un rang olympique à une liste déjà triée. */
+function assignRanks<T>(sorted: T[], same: (a: T, b: T) => boolean): (T & { rank: number })[] {
+  const out: (T & { rank: number })[] = [];
+  sorted.forEach((item, i) => {
+    const rank = i > 0 && same(sorted[i - 1], item) ? out[i - 1].rank : i + 1;
+    out.push({ ...item, rank });
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Manche
+// ---------------------------------------------------------------------------
+
+export interface RoundResultInput {
+  playerId: number;
+  value: number;
+}
+
+export interface RoundResultRanked extends RoundResultInput {
+  rank: number;
+  points: number;
+}
+
+export function rankRound(results: RoundResultInput[], scoreType: ScoreType): RoundResultRanked[] {
+  // Pour HIGHER_WINS on trie décroissant ; pour LOWER_WINS et RANK, croissant.
+  const dir = scoreType === "HIGHER_WINS" ? -1 : 1;
+  const sorted = [...results].sort((a, b) => dir * (a.value - b.value) || a.playerId - b.playerId);
+  const n = sorted.length;
+  return assignRanks(sorted, (a, b) => Math.abs(a.value - b.value) < EPSILON).map((r) => ({
+    ...r,
+    points: n - r.rank + 1,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Session
+// ---------------------------------------------------------------------------
+
+export interface RoundInput {
+  id: number;
+  coefficient: number;
+  scoreType: ScoreType;
+  results: RoundResultInput[];
+}
+
+export interface SessionStanding {
+  playerId: number;
+  rank: number;
+  /** Somme pondérée des points de manche */
+  points: number;
+  /** Points rapportés au classement général par la place finale */
+  rankPoints: number;
+  /** Détail par manche (id de manche → points pondérés), absent si pas de score */
+  byRound: Record<number, number>;
+}
+
+export function sessionRankPoints(rank: number): number {
+  return SESSION_RANK_POINTS[rank - 1] ?? SESSION_PARTICIPATION_POINTS;
+}
+
+export function computeSessionStandings(playerIds: number[], rounds: RoundInput[]): SessionStanding[] {
+  const totals = new Map<number, { points: number; byRound: Record<number, number> }>();
+  for (const id of playerIds) totals.set(id, { points: 0, byRound: {} });
+
+  for (const round of rounds) {
+    // Seuls les joueurs inscrits à la session sont pris en compte.
+    const results = round.results.filter((r) => totals.has(r.playerId));
+    for (const r of rankRound(results, round.scoreType)) {
+      const t = totals.get(r.playerId)!;
+      const weighted = round2(r.points * round.coefficient);
+      t.points = round2(t.points + weighted);
+      t.byRound[round.id] = weighted;
+    }
+  }
+
+  const sorted = [...totals.entries()]
+    .map(([playerId, t]) => ({ playerId, ...t }))
+    .sort((a, b) => b.points - a.points || a.playerId - b.playerId);
+
+  return assignRanks(sorted, (a, b) => Math.abs(a.points - b.points) < EPSILON).map((s) => ({
+    ...s,
+    rankPoints: sessionRankPoints(s.rank),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Classement général
+// ---------------------------------------------------------------------------
+
+export interface SessionParticipation {
+  sessionId: number;
+  playerId: number;
+  rank: number;
+  rankPoints: number;
+}
+
+export interface GlobalStanding {
+  playerId: number;
+  rank: number;
+  /** Somme des meilleures sessions */
+  total: number;
+  /** Les sessions retenues, de la meilleure à la moins bonne */
+  best: SessionParticipation[];
+  sessionsPlayed: number;
+}
+
+/**
+ * Départage, dans l'ordre : total, meilleure session, 2e meilleure, …,
+ * puis nombre de sessions jouées. Si tout est égal : même rang.
+ */
+function compareGlobal(a: Omit<GlobalStanding, "rank">, b: Omit<GlobalStanding, "rank">): number {
+  if (a.total !== b.total) return b.total - a.total;
+  for (let i = 0; i < Math.max(a.best.length, b.best.length); i++) {
+    const pa = a.best[i]?.rankPoints ?? 0;
+    const pb = b.best[i]?.rankPoints ?? 0;
+    if (pa !== pb) return pb - pa;
+  }
+  return b.sessionsPlayed - a.sessionsPlayed;
+}
+
+export function computeGlobalStandings(
+  participations: SessionParticipation[],
+  bestCount: number = BEST_SESSIONS_COUNT,
+): GlobalStanding[] {
+  const byPlayer = new Map<number, SessionParticipation[]>();
+  for (const p of participations) {
+    const list = byPlayer.get(p.playerId) ?? [];
+    list.push(p);
+    byPlayer.set(p.playerId, list);
+  }
+
+  const rows = [...byPlayer.entries()].map(([playerId, list]) => {
+    const best = [...list]
+      .sort((a, b) => b.rankPoints - a.rankPoints || a.rank - b.rank)
+      .slice(0, bestCount);
+    return {
+      playerId,
+      total: best.reduce((sum, p) => sum + p.rankPoints, 0),
+      best,
+      sessionsPlayed: list.length,
+    };
+  });
+
+  rows.sort((a, b) => compareGlobal(a, b) || a.playerId - b.playerId);
+  return assignRanks(rows, (a, b) => compareGlobal(a, b) === 0);
+}
+
+// ---------------------------------------------------------------------------
+// Saisie des scores
+// ---------------------------------------------------------------------------
+
+/**
+ * Convertit une saisie en nombre. Accepte « 12 », « 12,5 », « 12.5 »
+ * et les durées « 1:23 », « 1:23,45 » ou « 1:02:03 » (converties en secondes).
+ * Retourne null si vide, NaN si invalide.
+ */
+export function parseScore(raw: string): number | null {
+  const s = raw.trim().replace(",", ".");
+  if (s === "") return null;
+  if (s.includes(":")) {
+    const parts = s.split(":");
+    if (parts.length > 3 || parts.some((p) => !/^\d+(\.\d+)?$/.test(p))) return NaN;
+    return parts.reduce((acc, p) => acc * 60 + Number(p), 0);
+  }
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}

@@ -1,0 +1,84 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Façon de départager les joueurs sur un jeu
+enum ScoreType {
+  HIGHER_WINS /// le plus grand score gagne (points, distance…)
+  LOWER_WINS /// le plus petit score gagne (temps, nombre d'essais…)
+  RANK /// l'admin saisit directement la place (1, 2, 3…)
+}
+
+enum SessionStatus {
+  DRAFT /// en préparation, invisible du public
+  IN_PROGRESS /// en cours, classement visible en direct
+  FINISHED /// terminée, compte pour le classement général
+}
+
+model Player {
+  id        Int             @id @default(autoincrement())
+  name      String          @unique
+  team      String?
+  createdAt DateTime        @default(now())
+  sessions  SessionPlayer[]
+  results   Result[]
+}
+
+model Game {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique
+  description String?
+  scoreType   ScoreType
+  unit        String?
+  createdAt   DateTime  @default(now())
+  rounds      Round[]
+}
+
+model Session {
+  id        Int             @id @default(autoincrement())
+  name      String
+  date      DateTime
+  status    SessionStatus   @default(DRAFT)
+  createdAt DateTime        @default(now())
+  players   SessionPlayer[]
+  rounds    Round[]
+}
+
+model SessionPlayer {
+  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId Int
+  player    Player  @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  playerId  Int
+
+  @@id([sessionId, playerId])
+}
+
+/// Une manche = un jeu joué dans une session
+model Round {
+  id          Int      @id @default(autoincrement())
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId   Int
+  game        Game     @relation(fields: [gameId], references: [id], onDelete: Restrict)
+  gameId      Int
+  position    Int
+  coefficient Float    @default(1)
+  results     Result[]
+
+  @@index([sessionId])
+}
+
+model Result {
+  round    Round  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  roundId  Int
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  playerId Int
+  value    Float
+
+  @@id([roundId, playerId])
+}

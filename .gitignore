@@ -6,3 +6,8 @@ next-env.d.ts
 .env
 .env.local
 dist/
+# Values Helm locales (peuvent contenir des secrets)
+values-production.yaml
+values-secrets.yaml
+helm/values-production.yaml
+helm/values-secrets.yaml

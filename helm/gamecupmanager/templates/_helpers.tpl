@@ -45,6 +45,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 {{- end }}
 
+{{/* Secret d'accès au registry créé par la chart */}}
+{{- define "gcm.registrySecretName" -}}
+{{- default (printf "%s-registry" (include "gcm.fullname" .)) .Values.registryCredentials.name }}
+{{- end }}
+
+{{/* imagePullSecrets : ceux fournis + celui créé par la chart */}}
+{{- define "gcm.imagePullSecrets" -}}
+{{- $secrets := list }}
+{{- range .Values.imagePullSecrets }}
+{{- $secrets = append $secrets (dict "name" .name) }}
+{{- end }}
+{{- if .Values.registryCredentials.create }}
+{{- $secrets = append $secrets (dict "name" (include "gcm.registrySecretName" .)) }}
+{{- end }}
+{{- with $secrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
 {{/* Secret applicatif (AUTH_SECRET, GITLAB_CLIENT_SECRET, ADMIN_PASSWORD) */}}
 {{- define "gcm.appSecretName" -}}
 {{- default (include "gcm.fullname" .) .Values.app.existingSecret }}
@@ -136,6 +156,9 @@ de migration.
 {{- end }}
 {{- if and .Values.app.gitlab.url (not .Values.app.gitlab.clientId) }}
 {{- fail "app.gitlab.url est défini : app.gitlab.clientId est obligatoire" }}
+{{- end }}
+{{- if and .Values.registryCredentials.create (or (not .Values.registryCredentials.registry) (not .Values.registryCredentials.username) (not .Values.registryCredentials.password)) }}
+{{- fail "registryCredentials.create=true : registry, username et password sont obligatoires" }}
 {{- end }}
 {{- if and .Values.app.gitlab.url (not .Values.app.adminUsernames) }}
 {{- fail "app.gitlab.url est défini : app.adminUsernames doit lister au moins un administrateur" }}

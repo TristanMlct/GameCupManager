@@ -12,10 +12,7 @@ spec:
   automountServiceAccountToken: false
   securityContext:
     {{- toYaml .Values.podSecurityContext | nindent 4 }}
-  {{- with .Values.imagePullSecrets }}
-  imagePullSecrets:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
+  {{- include "gcm.imagePullSecrets" . | nindent 2 }}
   containers:
     - name: health
       image: {{ include "gcm.image" . }}

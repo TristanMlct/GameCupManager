@@ -1,27 +1,31 @@
 # Exemple de values pour la production.
 # À copier (ex. values-production.yaml), adapter, puis passer à helm avec -f.
+# Les valeurs secrètes (marquées 🔒) peuvent être mises dans un fichier séparé
+# non versionné, ex. values-secrets.yaml :
+#   helm upgrade --install ... -f values-production.yaml -f values-secrets.yaml
 
 image:
   repository: registry.gitlab.example.com/groupe/gamecupmanager
 
-# Secret docker-registry permettant au cluster de tirer l'image
-# (ex. deploy token GitLab avec le scope read_registry) :
-#   kubectl -n gamecupmanager create secret docker-registry gitlab-registry \
-#     --docker-server=registry.gitlab.example.com --docker-username=<token-user> --docker-password=<token>
-imagePullSecrets:
-  - name: gitlab-registry
+# Accès du cluster au registry GitLab : la chart crée le secret docker-registry.
+# Deploy token avec le scope read_registry (Settings > Repository > Deploy tokens).
+registryCredentials:
+  create: true
+  registry: registry.gitlab.example.com
+  username: "gitlab+deploy-token-1"     # 🔒
+  password: "<deploy-token>"            # 🔒
 
 app:
   url: https://gamecup.example.com
+  # Application OAuth GitLab (redirect URI : <app.url>/api/auth/gitlab/callback, scope read_user)
   gitlab:
     url: https://gitlab.example.com
     clientId: "<application-id>"
+    clientSecret: "<secret-oauth>"      # 🔒
   adminUsernames: "tristan,autre.admin"
-  # Secret créé à la main (recommandé en GitOps, et pour ne pas mettre de secret dans les values) :
-  #   kubectl -n gamecupmanager create secret generic gamecupmanager-app \
-  #     --from-literal=AUTH_SECRET="$(openssl rand -base64 36)" \
-  #     --from-literal=GITLAB_CLIENT_SECRET=<secret-oauth>
-  existingSecret: gamecupmanager-app
+  # adminPassword: ""                   # 🔒 accès de secours par mot de passe
+  # AUTH_SECRET est généré automatiquement et conservé lors des mises à jour.
+
   # CA d'entreprise si le GitLab interne utilise un certificat interne :
   #   kubectl -n gamecupmanager create configmap corp-ca --from-file=ca.crt=./ca-entreprise.crt
   # extraCA:

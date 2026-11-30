@@ -25,10 +25,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "gcm.imagePullSecrets" . | nindent 6 }}
       serviceAccountName: {{ include "gcm.serviceAccountName" . }}
       automountServiceAccountToken: false
       securityContext:

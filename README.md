@@ -130,9 +130,17 @@ helm test gamecupmanager -n gamecupmanager
 kubectl -n gamecupmanager exec deploy/gamecupmanager -- ./docker-entrypoint.sh seed --force
 ```
 
-Pour que le cluster puisse tirer l'image du registry GitLab : créer un *deploy token*
-(scope `read_registry`) et un secret `docker-registry`, référencé dans `imagePullSecrets`
-(voir l'exemple de values).
+Secrets gérés par la chart :
+
+- **accès au registry GitLab** : `registryCredentials.create=true` avec un *deploy token*
+  (scope `read_registry`) → la chart crée le secret `docker-registry` et l'ajoute aux
+  `imagePullSecrets` ;
+- **OAuth GitLab** : `app.gitlab.clientSecret` ;
+- **mot de passe admin** (optionnel) : `app.adminPassword` ;
+- `AUTH_SECRET` et mot de passe PostgreSQL : générés automatiquement.
+
+Conseil : garder les valeurs secrètes dans un fichier `values-secrets.yaml` non versionné
+(déjà dans `.gitignore`) et le passer en second `-f`.
 
 ## CI GitLab
 

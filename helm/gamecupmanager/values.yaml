@@ -13,8 +13,20 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
-# Secrets d'accès au registry, ex. [{ name: gitlab-registry }]
+# Secrets d'accès au registry déjà présents dans le namespace, ex. [{ name: mon-secret }]
 imagePullSecrets: []
+
+# Accès au registry GitLab créé par la chart (secret docker-registry),
+# ajouté automatiquement aux imagePullSecrets.
+# Utiliser un deploy token GitLab avec le scope read_registry
+# (Settings > Repository > Deploy tokens).
+registryCredentials:
+  create: false
+  registry: registry.gitlab.example.com
+  username: ""          # nom d'utilisateur du deploy token
+  password: ""          # valeur du deploy token
+  # Nom du secret créé (défaut : <release>-gamecupmanager-registry)
+  name: ""
 
 nameOverride: ""
 fullnameOverride: ""

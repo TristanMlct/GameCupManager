@@ -9,6 +9,9 @@ services:
       POSTGRES_USER: tournoi
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tournoi}
       POSTGRES_DB: tournoi
+    # Accessible uniquement depuis la machine hôte (développement, pg_dump…)
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

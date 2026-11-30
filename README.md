@@ -39,10 +39,11 @@ Pas de framework CSS ; l'interface fonctionne sans JavaScript côté client (hor
 
 ## Développement local
 
-Prérequis : Node 22 et un PostgreSQL (par ex. `docker compose up -d db`).
+Prérequis : Node 22 et Docker (pour PostgreSQL).
 
 ```bash
-cp .env.example .env          # renseigner DATABASE_URL, AUTH_SECRET, ADMIN_PASSWORD=admin
+cp .env.example .env          # mettre ADMIN_PASSWORD=admin (le reste convient en local)
+docker compose up -d db       # PostgreSQL sur localhost:5432
 npm install
 npm run db:migrate            # crée les tables
 npm run db:seed               # (optionnel) données de démo — VIDE la base

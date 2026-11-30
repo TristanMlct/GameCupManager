@@ -93,6 +93,15 @@ fichiers en lecture seule) pour tous les usages :
 Sonde de santé : `GET /api/health?live` (processus) et `GET /api/health` (base de données comprise).
 Seuls `/tmp` et `/app/.next/cache` doivent être inscriptibles.
 
+**Réseau d'entreprise avec proxy HTTPS** (erreur `unable to get local issuer certificate`
+pendant `npm ci` ou `prisma generate`) : fournir le certificat racine de l'entreprise au build.
+Il n'est utilisé que pendant le build et n'est pas copié dans l'image :
+
+```bash
+docker build --secret id=corp_ca,src=./ca-entreprise.pem -t IMAGE .
+CORP_CA_FILE=./ca-entreprise.pem docker compose up -d --build   # avec docker compose
+```
+
 L'argument de build `NODE_IMAGE` permet d'utiliser un miroir interne de l'image Node
 (ex. Dependency Proxy GitLab). Aucun paquet système n'est téléchargé pendant le build ;
 seuls le registry npm et les binaires Prisma (`binaries.prisma.sh`, ou un miroir via

@@ -29,6 +29,8 @@ services:
       args:
         # Miroir interne possible, ex. registry.example.com/dockerhub/node:22-alpine
         NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+      # Certificat racine d'un proxy HTTPS d'entreprise (CORP_CA_FILE=./ca.pem)
+      secrets: [corp_ca]
     restart: unless-stopped
     env_file: .env
     environment:
@@ -46,3 +48,7 @@ services:
 
 volumes:
   pgdata:
+
+secrets:
+  corp_ca:
+    file: ${CORP_CA_FILE:-/dev/null}

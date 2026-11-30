@@ -11,3 +11,5 @@ values-production.yaml
 values-secrets.yaml
 helm/values-production.yaml
 helm/values-secrets.yaml
+*.pem
+*.crt

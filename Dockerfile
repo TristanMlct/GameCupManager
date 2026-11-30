@@ -3,6 +3,11 @@
 #   docker run IMAGE            → applique les migrations puis démarre (défaut)
 #   docker run IMAGE migrate    → applique uniquement les migrations
 #   docker run IMAGE seed --force → charge les données de démo (VIDE la base)
+#
+# Réseau d'entreprise avec proxy HTTPS (erreur « unable to get local issuer
+# certificate ») : fournir le certificat racine de l'entreprise au build.
+# Il n'est utilisé que pendant le build et n'est pas copié dans l'image :
+#   docker build --secret id=corp_ca,src=./ca-entreprise.pem -t IMAGE .
 
 ARG NODE_IMAGE=node:22-alpine
 
@@ -17,7 +22,9 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
 FROM base AS deps
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci
+RUN --mount=type=secret,id=corp_ca \
+    if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi \
+    && npm ci
 
 # --- Build ---
 FROM base AS build
@@ -30,7 +37,9 @@ FROM base AS runner
 ENV NODE_ENV=production \
     PORT=3000
 # CLI Prisma (version identique à package.json) pour les migrations
-RUN npm install -g prisma@6.19.3 && npm cache clean --force
+RUN --mount=type=secret,id=corp_ca \
+    if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi \
+    && npm install -g prisma@6.19.3 && npm cache clean --force
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/prisma ./prisma

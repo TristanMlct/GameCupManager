@@ -96,8 +96,8 @@ ingress:
         - path: /
           pathType: Prefix
   tls: []
-  #  - secretName: gamecup-tls
-  #    hosts: [gamecup.example.com]
+  #  - secretName: gamecup-tls          # omettre pour utiliser le certificat par défaut
+  #    hosts: [gamecup.example.com]     # de l'ingress controller (ex. wildcard Traefik)
 
 # -----------------------------------------------------------------------------
 # Pod

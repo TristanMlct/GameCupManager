@@ -35,19 +35,28 @@ calcul est dans `src/lib/ranking.ts`, testée dans `src/lib/ranking.test.ts`.
 ## Stack
 
 Next.js 16 (App Router, Server Actions) · TypeScript · Prisma 6 · PostgreSQL 16 · Vitest.
-Pas de framework CSS ; l'interface fonctionne sans JavaScript côté client (hormis le rafraîchissement de l'écran live).
+Docker (Alpine) · Helm. Pas de framework CSS ; l'interface fonctionne sans JavaScript côté client (hormis le rafraîchissement de l'écran live).
 
-## Développement local
+## Lancer en local (Docker)
 
-Prérequis : Node 22 et Docker (pour PostgreSQL).
+Seul Docker est nécessaire.
 
 ```bash
-cp .env.example .env          # mettre ADMIN_PASSWORD=admin (le reste convient en local)
-docker compose up -d db       # PostgreSQL sur localhost:5432
+cp .env.example .env              # mettre au minimum ADMIN_PASSWORD="admin"
+docker compose up -d --build      # http://localhost:3000
+docker compose exec app ./docker-entrypoint.sh seed --force   # données de démo (VIDE la base)
+```
+
+Arrêter : `docker compose down` (les données sont conservées ; `down -v` pour tout effacer).
+
+### Développement avec rechargement à chaud (Node 22)
+
+```bash
+docker compose up -d db           # PostgreSQL sur localhost:5432
 npm install
-npm run db:migrate            # crée les tables
-npm run db:seed               # (optionnel) données de démo — VIDE la base
-npm run dev                   # http://localhost:3000
+npm run db:migrate
+npm run db:seed
+npm run dev
 ```
 
 Commandes utiles : `npm test`, `npm run typecheck`, `npm run build`.
@@ -70,39 +79,97 @@ Les classements sont publics. L'administration demande une connexion, au choix :
 Définir `ADMIN_PASSWORD`. Pratique en développement ou comme accès de secours ;
 laisser vide en production si GitLab est configuré.
 
-## Déploiement
+## Image Docker
 
-### CI GitLab
+Une seule image (`node:22-alpine`, utilisateur non-root UID 1000, compatible système de
+fichiers en lecture seule) pour tous les usages :
 
-`.gitlab-ci.yml` contient deux jobs :
+| Commande | Rôle |
+|---|---|
+| `start` (défaut) | applique les migrations (si `MIGRATE_ON_START=true`, défaut) puis démarre |
+| `migrate` | applique les migrations, avec nouvelles tentatives tant que la base est injoignable (`MIGRATE_RETRIES`, défaut 30) |
+| `seed --force` | charge les données de démo — **vide la base** |
 
-- **test** (chaque push et MR) : vérification des types + tests unitaires ;
-- **build-image** (branche par défaut et tags) : construit l'image Docker et la pousse dans le
-  registry du projet (`$CI_REGISTRY_IMAGE:latest`, `:<sha>`, `:<tag>`).
-  Nécessite un runner Docker en mode *privileged* (docker-in-docker) et le Container Registry
-  activé sur le projet.
+Sonde de santé : `GET /api/health?live` (processus) et `GET /api/health` (base de données comprise).
+Seuls `/tmp` et `/app/.next/cache` doivent être inscriptibles.
 
-> Réseau interne : si les runners n'ont pas accès à Internet, prévoir un miroir npm
-> (`npm_config_registry`), le Dependency Proxy GitLab pour les images Docker, et
-> `PRISMA_ENGINES_MIRROR` pour les binaires Prisma.
+L'argument de build `NODE_IMAGE` permet d'utiliser un miroir interne de l'image Node
+(ex. Dependency Proxy GitLab). Aucun paquet système n'est téléchargé pendant le build ;
+seuls le registry npm et les binaires Prisma (`binaries.prisma.sh`, ou un miroir via
+`PRISMA_ENGINES_MIRROR`) doivent être accessibles.
 
-### Sur un serveur
+## Déploiement Kubernetes (Helm)
+
+La chart est dans `helm/gamecupmanager`. Elle déploie :
+
+- l'application (Deployment) — les **migrations** tournent dans un initContainer avant chaque démarrage ;
+- un **PostgreSQL intégré** (StatefulSet + volume persistant), ou une **base externe**
+  (`postgresql.enabled=false` + `externalDatabase.url` ou `externalDatabase.existingSecret`) ;
+- Service, Ingress (optionnel), et un `helm test` qui vérifie `/api/health`.
+
+Les secrets (`AUTH_SECRET`, mot de passe PostgreSQL) sont générés automatiquement s'ils ne
+sont pas fournis et **conservés lors des mises à jour**. En GitOps (Argo CD…), où cette
+conservation ne fonctionne pas, fournir des Secrets existants (`app.existingSecret`,
+`postgresql.auth.existingSecret`).
+
+Exemple complet : [`helm/values-production.example.yaml`](helm/values-production.example.yaml).
+Toutes les options sont documentées dans [`values.yaml`](helm/gamecupmanager/values.yaml).
 
 ```bash
-cp .env.example .env    # compléter (AUTH_SECRET : openssl rand -base64 32)
-APP_IMAGE=registry.mon-entreprise.local/groupe/tournoi-minijeux:latest docker compose up -d
+# Depuis le registry GitLab (chart publiée par la CI)
+helm registry login registry.gitlab.example.com
+helm upgrade --install gamecupmanager \
+  oci://registry.gitlab.example.com/groupe/gamecupmanager/charts/gamecupmanager \
+  --version 0.1.0 -n gamecupmanager --create-namespace -f values-production.yaml
+
+# Ou depuis le dépôt
+helm upgrade --install gamecupmanager ./helm/gamecupmanager -n gamecupmanager --create-namespace -f values-production.yaml
+
+# Vérifier, puis (optionnel) charger les données de démo
+helm test gamecupmanager -n gamecupmanager
+kubectl -n gamecupmanager exec deploy/gamecupmanager -- ./docker-entrypoint.sh seed --force
 ```
 
-Les migrations de base sont appliquées automatiquement au démarrage du conteneur.
-Sans registry, `docker compose up -d --build` construit l'image localement.
+Pour que le cluster puisse tirer l'image du registry GitLab : créer un *deploy token*
+(scope `read_registry`) et un secret `docker-registry`, référencé dans `imagePullSecrets`
+(voir l'exemple de values).
 
-Pensez à sauvegarder le volume `pgdata` (ou `pg_dump`) régulièrement.
+## CI GitLab
+
+| Job | Quand | Rôle |
+|---|---|---|
+| `test` | chaque pipeline | types + tests unitaires |
+| `helm-lint` | chaque pipeline | `helm lint --strict` + rendu de plusieurs configurations |
+| `build-image` | branche par défaut, tags `vX.Y.Z` | image → `$CI_REGISTRY_IMAGE:<sha ou tag>` (+ `latest` / `stable`) |
+| `helm-publish` | idem | chart OCI → `$CI_REGISTRY_IMAGE/charts/gamecupmanager` |
+| `deploy` | idem, **manuel**, si `KUBE_CONTEXT` est défini | `helm upgrade --install` |
+
+Versions : un tag `v1.2.0` publie la chart `1.2.0` avec l'image `:v1.2.0` ; la branche par
+défaut publie `<version de Chart.yaml>-dev.<n° de pipeline>` avec l'image `:<sha>`.
+L'`appVersion` de la chart pointe toujours vers l'image construite dans le même pipeline.
+
+Prérequis côté GitLab :
+
+- Container Registry activé sur le projet ;
+- un runner Docker en mode *privileged* (docker-in-docker) pour `build-image` ;
+- pour `deploy` : l'[agent GitLab pour Kubernetes](https://docs.gitlab.com/user/clusters/agent/)
+  autorisé sur ce projet, et les variables CI/CD `KUBE_CONTEXT` (`groupe/projet:nom-agent`),
+  `KUBE_NAMESPACE` (optionnel) et `HELM_VALUES_FILE` (variable de type *File*).
+
+Réseau interne sans accès Internet : définir `NODE_IMAGE` (miroir ou Dependency Proxy),
+remplacer `HELM_IMAGE` et les images `node`/`docker` du pipeline par leurs miroirs, et
+configurer `npm_config_registry` / `PRISMA_ENGINES_MIRROR`.
+
+Sauvegarde : avec le PostgreSQL intégré, prévoir un `pg_dump` régulier, par exemple
+`kubectl -n gamecupmanager exec gamecupmanager-postgresql-0 -- pg_dump -U gamecup gamecup > backup.sql`.
 
 ## Structure
 
 ```
 prisma/schema.prisma        Modèle : Player, Game, Session, SessionPlayer, Round, Result
 prisma/seed.ts              Données de démonstration
+helm/gamecupmanager/        Chart Helm
+docker-entrypoint.sh        Commandes de l'image : start, migrate, seed
 src/lib/ranking.ts          Calcul des classements (fonctions pures)
 src/lib/standings.ts        Chargement depuis la base + calcul
 src/lib/auth.ts             Sessions admin (cookie signé), OAuth GitLab

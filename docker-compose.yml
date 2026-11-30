@@ -1,9 +1,10 @@
-# Déploiement : app + PostgreSQL
-#   1. cp .env.example .env  (et compléter)
-#   2. docker compose up -d
+# Stack complète en local ou sur un serveur : app + PostgreSQL
+#   cp .env.example .env        (compléter : ADMIN_PASSWORD au minimum)
+#   docker compose up -d --build
+#   docker compose exec app ./docker-entrypoint.sh seed --force   # données de démo (vide la base)
 services:
   db:
-    image: postgres:16
+    image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: tournoi
@@ -22,14 +23,23 @@ services:
 
   app:
     # Image publiée par la CI GitLab ; sinon construite localement
-    image: ${APP_IMAGE:-tournoi-minijeux:latest}
-    build: .
+    image: ${APP_IMAGE:-gamecupmanager:local}
+    build:
+      context: .
+      args:
+        # Miroir interne possible, ex. registry.example.com/dockerhub/node:22-alpine
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
     restart: unless-stopped
     env_file: .env
     environment:
       DATABASE_URL: postgresql://tournoi:${POSTGRES_PASSWORD:-tournoi}@db:5432/tournoi?schema=public
     ports:
       - "${APP_PORT:-3000}:3000"
+    # Mêmes contraintes qu'en production Kubernetes
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000
     depends_on:
       db:
         condition: service_healthy

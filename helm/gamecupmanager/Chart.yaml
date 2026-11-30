@@ -1,0 +1,9 @@
+apiVersion: v2
+name: gamecupmanager
+description: Plateforme de tournois de mini-jeux (sessions, scores, classements)
+type: application
+# Version de la chart (incrémentée à chaque changement de la chart)
+version: 0.1.0
+# Version de l'application = tag d'image utilisé par défaut
+appVersion: "0.1.0"
+keywords: [tournoi, mini-jeux, classement]

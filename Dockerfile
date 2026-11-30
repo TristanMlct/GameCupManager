@@ -1,8 +1,17 @@
 # syntax=docker/dockerfile:1
-FROM node:22-bookworm-slim AS base
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+# Image unique : application + migrations + données de démo.
+#   docker run IMAGE            → applique les migrations puis démarre (défaut)
+#   docker run IMAGE migrate    → applique uniquement les migrations
+#   docker run IMAGE seed --force → charge les données de démo (VIDE la base)
+
+ARG NODE_IMAGE=node:22-alpine
+
+FROM ${NODE_IMAGE} AS base
+# Alpine embarque déjà libssl3 (requis par Prisma) : aucun paquet système à installer.
 WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    CHECKPOINT_DISABLE=1 \
+    PRISMA_HIDE_UPDATE_MESSAGE=1
 
 # --- Dépendances ---
 FROM base AS deps
@@ -14,20 +23,24 @@ RUN npm ci
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+RUN npm run build && npm run build:seed
 
 # --- Image finale ---
 FROM base AS runner
 ENV NODE_ENV=production \
-    PORT=3000 \
-    HOSTNAME=0.0.0.0 \
-    NEXT_TELEMETRY_DISABLED=1
-# CLI Prisma pour appliquer les migrations au démarrage
+    PORT=3000
+# CLI Prisma (version identique à package.json) pour les migrations
 RUN npm install -g prisma@6.19.3 && npm cache clean --force
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/prisma ./prisma
+COPY --from=build --chown=node:node /app/dist/seed.js ./seed.js
 COPY --chmod=755 docker-entrypoint.sh ./
-USER node
+# Seul répertoire où l'application écrit (monté en emptyDir sous Kubernetes)
+RUN mkdir -p .next/cache && chown node:node .next/cache
+USER 1000
 EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health?live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["./docker-entrypoint.sh"]
+CMD ["start"]

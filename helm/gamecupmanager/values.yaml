@@ -1,0 +1,180 @@
+# =============================================================================
+# GameCupManager — valeurs par défaut
+# Le minimum à surcharger : image.repository, app.url, ingress.*, et une
+# méthode de connexion admin (app.gitlab.* ou app.adminPassword).
+# =============================================================================
+
+replicaCount: 1
+
+image:
+  # Image publiée par la CI GitLab : $CI_REGISTRY_IMAGE
+  repository: registry.gitlab.example.com/groupe/gamecupmanager
+  # Par défaut : appVersion de la chart
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Secrets d'accès au registry, ex. [{ name: gitlab-registry }]
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# -----------------------------------------------------------------------------
+# Application
+# -----------------------------------------------------------------------------
+app:
+  # URL publique (sert au callback OAuth GitLab et aux cookies sécurisés si https)
+  url: "https://gamecup.example.com"
+
+  # Nombre de meilleures sessions retenues au classement général
+  bestSessionsCount: 3
+
+  # Connexion admin via le GitLab interne (laisser url vide pour désactiver)
+  gitlab:
+    url: ""                # ex. https://gitlab.example.com
+    clientId: ""
+    clientSecret: ""       # ignoré si existingSecret est défini
+  # Noms d'utilisateur GitLab administrateurs, séparés par des virgules
+  adminUsernames: ""
+
+  # Connexion admin par mot de passe (secours) — vide = désactivée
+  adminPassword: ""        # ignoré si existingSecret est défini
+
+  # Secret de signature des cookies — généré automatiquement si vide
+  # (et conservé lors des mises à jour)
+  authSecret: ""           # ignoré si existingSecret est défini
+
+  # Secret existant contenant les clés AUTH_SECRET, et selon besoin
+  # GITLAB_CLIENT_SECRET et ADMIN_PASSWORD. Si défini, aucun Secret
+  # applicatif n'est créé par la chart.
+  existingSecret: ""
+
+  # Autorité de certification interne (ex. GitLab en HTTPS avec une CA
+  # d'entreprise) : ConfigMap contenant le certificat PEM.
+  extraCA:
+    configMap: ""
+    key: ca.crt
+
+  # Variables d'environnement supplémentaires
+  extraEnv: []
+  #  - name: TZ
+  #    value: Europe/Paris
+
+# Migrations de schéma : exécutées par un initContainer avant chaque démarrage
+# (verrou Prisma : sans risque avec plusieurs réplicas)
+migrations:
+  enabled: true
+  retries: 30
+
+# -----------------------------------------------------------------------------
+# Exposition
+# -----------------------------------------------------------------------------
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  #  cert-manager.io/cluster-issuer: internal-ca
+  hosts:
+    - host: gamecup.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: gamecup-tls
+  #    hosts: [gamecup.example.com]
+
+# -----------------------------------------------------------------------------
+# Pod
+# -----------------------------------------------------------------------------
+resources:
+  requests:
+    cpu: 50m
+    memory: 192Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+serviceAccount:
+  create: false
+  name: ""
+
+# -----------------------------------------------------------------------------
+# Base de données
+# -----------------------------------------------------------------------------
+
+# PostgreSQL intégré (StatefulSet simple, 1 réplica). Pour la production, une
+# base gérée par l'équipe infra est préférable : postgresql.enabled=false et
+# externalDatabase.*
+postgresql:
+  enabled: true
+  image:
+    repository: postgres
+    tag: "16-alpine"
+    pullPolicy: IfNotPresent
+  auth:
+    username: gamecup
+    database: gamecup
+    # Généré si vide (et conservé lors des mises à jour).
+    # Caractères autorisés : lettres, chiffres, - _ . ~ (il est inséré dans une URL)
+    password: ""
+    # Secret existant contenant le mot de passe
+    existingSecret: ""
+    secretKey: password
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: ""
+    accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  # UID 70 = utilisateur postgres de l'image Alpine (999 pour l'image Debian)
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 70
+    runAsGroup: 70
+    fsGroup: 70
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Base externe (utilisée si postgresql.enabled=false)
+externalDatabase:
+  # URL complète : postgresql://user:password@host:5432/base?schema=public
+  url: ""
+  # … ou un Secret existant contenant cette URL
+  existingSecret: ""
+  existingSecretKey: DATABASE_URL

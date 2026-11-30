@@ -3,3 +3,8 @@ node_modules
 .git
 .env
 .env.local
+dist
+helm
+.gitlab-ci.yml
+docker-compose.yml
+*.md

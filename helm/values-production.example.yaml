@@ -1,0 +1,48 @@
+# Exemple de values pour la production.
+# À adapter puis à fournir à la CI (variable « File » HELM_VALUES_FILE)
+# ou à passer à helm avec -f.
+
+image:
+  repository: registry.gitlab.example.com/groupe/gamecupmanager
+
+# Secret docker-registry permettant au cluster de tirer l'image
+# (ex. deploy token GitLab avec le scope read_registry) :
+#   kubectl -n gamecupmanager create secret docker-registry gitlab-registry \
+#     --docker-server=registry.gitlab.example.com --docker-username=<token-user> --docker-password=<token>
+imagePullSecrets:
+  - name: gitlab-registry
+
+app:
+  url: https://gamecup.example.com
+  gitlab:
+    url: https://gitlab.example.com
+    clientId: "<application-id>"
+  adminUsernames: "tristan,autre.admin"
+  # Secret créé à la main (recommandé en GitOps, et pour ne pas mettre de secret dans les values) :
+  #   kubectl -n gamecupmanager create secret generic gamecupmanager-app \
+  #     --from-literal=AUTH_SECRET="$(openssl rand -base64 36)" \
+  #     --from-literal=GITLAB_CLIENT_SECRET=<secret-oauth>
+  existingSecret: gamecupmanager-app
+  # CA d'entreprise si le GitLab interne utilise un certificat interne :
+  #   kubectl -n gamecupmanager create configmap corp-ca --from-file=ca.crt=./ca-entreprise.crt
+  # extraCA:
+  #   configMap: corp-ca
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: gamecup.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: gamecup-tls
+      hosts: [gamecup.example.com]
+
+postgresql:
+  enabled: true
+  persistence:
+    size: 5Gi
+    storageClass: ""

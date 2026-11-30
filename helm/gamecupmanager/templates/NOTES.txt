@@ -1,0 +1,31 @@
+GameCupManager est déployé dans le namespace {{ .Release.Namespace }}.
+
+{{- if .Values.ingress.enabled }}
+Accès :
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else }}
+Accès (pas d'ingress) :
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "gcm.fullname" . }} 8080:{{ .Values.service.port }}
+  puis http://localhost:8080
+{{- end }}
+
+Connexion administrateur :
+{{- if .Values.app.gitlab.url }}
+  - via GitLab ({{ .Values.app.gitlab.url }}) pour : {{ .Values.app.adminUsernames }}
+    Redirect URI à déclarer dans l'application OAuth GitLab :
+    {{ .Values.app.url }}/api/auth/gitlab/callback
+{{- end }}
+{{- if or .Values.app.adminPassword .Values.app.existingSecret }}
+  - par mot de passe (ADMIN_PASSWORD{{ if .Values.app.existingSecret }}, si présent dans le secret {{ .Values.app.existingSecret }}{{ end }})
+{{- end }}
+{{- if and (not .Values.app.gitlab.url) (not .Values.app.adminPassword) (not .Values.app.existingSecret) }}
+  ⚠ Aucune méthode de connexion admin configurée : définir app.gitlab.* ou app.adminPassword.
+{{- end }}
+
+Données de démonstration (VIDE la base) :
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "gcm.fullname" . }} -- ./docker-entrypoint.sh seed --force
+
+Vérifier l'installation :
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}

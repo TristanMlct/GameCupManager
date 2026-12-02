@@ -17,7 +17,7 @@ registryCredentials:
 
 app:
   url: https://gamecup.example.com
-  # Application OAuth GitLab (redirect URI : <app.url>/api/auth/gitlab/callback, scope read_user)
+  # Application OAuth GitLab (redirect URI : <app.url>/api/auth/gitlab/callback, scopes openid profile)
   gitlab:
     url: https://gitlab.example.com
     clientId: "<application-id>"

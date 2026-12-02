@@ -34,11 +34,15 @@ export async function GET(req: NextRequest) {
   if (!tokenRes.ok) return fail("GitLab a refusé l'échange du code d'autorisation.");
   const { access_token } = (await tokenRes.json()) as { access_token: string };
 
-  const userRes = await fetch(new URL("/api/v4/user", process.env.GITLAB_URL), {
+  // Endpoint OpenID Connect (scopes « openid profile » suffisent, pas besoin de read_user).
+  const userRes = await fetch(new URL("/oauth/userinfo", process.env.GITLAB_URL), {
     headers: { Authorization: `Bearer ${access_token}` },
   });
   if (!userRes.ok) return fail("Impossible de récupérer le profil GitLab.");
-  const user = (await userRes.json()) as { username: string; name: string };
+  const info = (await userRes.json()) as { preferred_username?: string; nickname?: string; name?: string };
+  const username = info.preferred_username ?? info.nickname;
+  if (!username) return fail("GitLab n'a pas fourni le nom d'utilisateur (scope « profile » requis).");
+  const user = { username, name: info.name ?? username };
 
   // Tout compte de l'entreprise peut se connecter ; il devient joueur (inscription aux sessions).
   await ensurePlayerForGitlabUser(user.username, user.name);

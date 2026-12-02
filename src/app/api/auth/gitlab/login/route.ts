@@ -10,7 +10,8 @@ export async function GET(req: NextRequest) {
   url.searchParams.set("client_id", process.env.GITLAB_CLIENT_ID!);
   url.searchParams.set("redirect_uri", `${process.env.APP_URL}/api/auth/gitlab/callback`);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", "read_user");
+  // OpenID Connect : « profile » donne le nom et le nom d'utilisateur ; « email » n'est pas demandé.
+  url.searchParams.set("scope", "openid profile");
   url.searchParams.set("state", state);
 
   const res = NextResponse.redirect(url);

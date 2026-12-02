@@ -110,7 +110,7 @@ est réservée à certains comptes.
 1. Dans GitLab : *Admin Area → Applications* (application d'instance) ou
    *Préférences → Applications* (application personnelle) → nouvelle application :
    - **Redirect URI** : `https://<url-de-l-app>/api/auth/gitlab/callback`
-   - **Confidential** : oui · **Scope** : `read_user`
+   - **Confidential** : oui · **Scopes** : `openid` et `profile` (ni `read_user`, ni `email` ne sont nécessaires)
 2. Renseigner `GITLAB_URL`, `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`, `APP_URL`.
 3. Tout compte GitLab peut se connecter et s'inscrire. Lister les **administrateurs** dans
    `ADMIN_USERNAMES` (noms d'utilisateur GitLab, séparés par des virgules) ; ce droit est relu à

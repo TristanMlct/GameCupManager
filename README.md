@@ -1,23 +1,23 @@
 # 🏆 Tournoi mini-jeux
 
 Plateforme interne pour organiser des tournois de mini-jeux : sessions avec plusieurs joueurs,
-plusieurs jeux par session, classement par session et classement général.
+plusieurs jeux par session, regroupées en tournois ; un classement par session et par tournoi.
 
 Les jeux se déroulent **en dehors** de la plateforme (babyfoot, quiz, kart…) : un administrateur
 saisit les scores, la plateforme calcule et affiche les classements.
 
 ## Fonctionnalités
 
-- **Public** (sans connexion) : tournois, sessions, classements, détail des jeux (tableaux
-  compris), **écran live** à projeter (rafraîchi toutes les 10 s).
+- **Public** (sans connexion) : tournois, classement de chaque tournoi, sessions, détail des
+  jeux (tableaux compris), **écran live** à projeter (rafraîchi toutes les 10 s).
 - **Joueurs** (connexion avec le compte GitLab de l'entreprise, sans droit particulier) :
-  inscription et désinscription en libre-service aux sessions ouvertes, session par session
-  ou « toutes les sessions » d'un tournoi. Le compte devient un joueur à la première connexion.
+  inscription et désinscription **au tournoi** en libre-service. Le compte devient un joueur à la
+  première connexion. Un inscrit joue par défaut toutes les sessions du tournoi.
 - **Administration** (comptes de `ADMIN_USERNAMES`, ou mot de passe) :
   - **tournois** : plusieurs sessions (ex. une par jour entre Noël et le Nouvel An), statut
     *Brouillon → Publié → Terminé*, classement propre au tournoi ;
-  - **sessions** : statut *Brouillon → Inscriptions ouvertes → En cours → Terminée*,
-    inscrits, jeux, saisie des scores ;
+  - **sessions** (créées depuis un tournoi) : statut *Brouillon → À venir → En cours → Terminée*,
+    participants (par défaut les inscrits du tournoi, ajustables), jeux, saisie des scores ;
   - **configuration de chaque jeu dans une session** : format (classement ou tableau),
     coefficient, barème de points par place, lien optionnel vers la plateforme externe ;
   - catalogue de jeux réutilisables (type de score, unité, lien de plateforme par défaut) ;
@@ -29,15 +29,22 @@ Un tournoi regroupe des sessions. Cycle conseillé :
 
 1. *Admin → Tournois* : créer le tournoi, ajouter ses sessions (une par jour), puis ajouter à chaque
    session ses jeux. Tout reste invisible tant que le tournoi est en **brouillon**.
-2. **Publier** le tournoi, puis passer chaque session en **Inscriptions ouvertes** : les
-   collègues se connectent et s'inscrivent (la session ne propose plus de désinscription libre
-   une fois démarrée).
-3. Le jour J : **Démarrer** la session, saisir les scores / jouer le tableau, **Terminer**.
+2. **Publier** le tournoi : les collègues se connectent avec leur compte entreprise et s'inscrivent
+   **au tournoi** (une seule fois). Ils jouent alors par défaut toutes ses sessions. Publier une
+   session la rend « À venir » (visible) ; elle reste invisible tant qu'elle est en brouillon.
+3. Le jour J : *Démarrer* la session, saisir les scores / jouer le tableau, *Terminer*. Un joueur absent
+   ce jour-là se décoche dans la liste des participants de la session.
 4. Le classement du tournoi se met à jour à chaque session terminée ; **Clôturer** le tournoi à la fin.
+
+**Inscriptions et sessions.** S'inscrire (ou être ajouté par un administrateur) ajoute le joueur à
+toutes les sessions **pas encore commencées** ; une session créée plus tard reprend tous les inscrits.
+Les sessions en cours ou terminées ne changent jamais toutes seules : leur classement est figé. Un
+inscrit tardif y est ajouté à la main par un administrateur. Les joueurs sans compte GitLab sont
+inscrits par un administrateur (*Tournoi → Inscrits*).
 
 Classement du tournoi : chaque session terminée rapporte des points selon la place finale
 (25, 18, 15…), on additionne **toutes** les sessions, ou les N meilleures si le tournoi définit
-« sessions retenues ». Les sessions créées sans tournoi gardent l'ancien classement général.
+« sessions retenues ». Il n'y a plus de classement général : chaque tournoi a le sien.
 
 ### Configuration d'un jeu dans une session
 
@@ -59,16 +66,15 @@ Si les inscrits d'une session changent, ses tableaux sont réinitialisés.
 | Niveau | Calcul |
 |---|---|
 | **Jeu (manche)** | Les scores sont triés selon le type du jeu : *le plus grand gagne*, *le plus petit gagne* (temps…) ou *place saisie directement*. Points = nombre de joueurs classés − rang + 1 (1er sur 10 → 10 pts, 10e → 1 pt), × coefficient du jeu. Un joueur sans score marque 0. |
-| **Session** | Somme des points des jeux. La place finale rapporte des points au général : **25, 18, 15, 12, 10, 8, 6, 4, 2, 1**, puis 1 point de participation. |
-| **Général** (sessions hors tournoi) | Somme des **3 meilleures sessions terminées** de chaque joueur. |
-| **Tournoi** | Même principe, avec toutes les sessions du tournoi (ou les N meilleures, réglable par tournoi). |
+| **Session** | Somme des points des jeux. La place finale rapporte des points au tournoi : **25, 18, 15, 12, 10, 8, 6, 4, 2, 1**, puis 1 point de participation. |
+| **Tournoi** | Somme des points de toutes ses sessions terminées (ou des N meilleures, réglable par tournoi). |
 
 - **Ex æquo** : même rang et mêmes points ; le rang suivant est sauté (1, 1, 3).
-- **Départage au général** : meilleure session, puis 2e meilleure, etc., puis nombre de sessions jouées.
-- Seules les sessions **terminées** comptent au général ; une session en cours affiche des points « provisoires ».
+- **Départage au tournoi** : meilleure session, puis 2e meilleure, etc., puis nombre de sessions jouées.
+- Seules les sessions **terminées** comptent au tournoi ; une session en cours affiche des points « provisoires ».
 
-Le barème et le nombre de sessions retenues se règlent dans `src/lib/config.ts`
-(`BEST_SESSIONS_COUNT` est aussi réglable par variable d'environnement). Toute la logique de
+Le barème des places de session se règle dans `src/lib/config.ts` ; le nombre de sessions
+retenues, dans chaque tournoi. Toute la logique de
 calcul est dans `src/lib/ranking.ts`, testée dans `src/lib/ranking.test.ts`.
 
 ## Stack
@@ -240,7 +246,7 @@ src/app/admin/              Administration + actions serveur (actions.ts)
 
 ## Pistes pour la suite
 
-- Saisons (classement général par trimestre / année)
+- Classement sur plusieurs tournois (saison, année)
 - Fiche joueur : historique, statistiques, meilleur jeu
 - Import CSV des joueurs ou synchronisation depuis un groupe GitLab
 - Administrateurs désignés par groupe GitLab plutôt que par liste

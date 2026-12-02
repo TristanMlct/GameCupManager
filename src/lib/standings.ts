@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "./db";
 import { bracketPlacements } from "./bracket";
 import {
-  computeGlobalStandings,
+  computeTournamentStandings,
   computeSessionStandings,
   rankRound,
   type RoundScoring,
@@ -84,7 +84,7 @@ export async function getSessionView(id: number) {
   };
 }
 
-/** Classements (participations → classement) à partir de sessions terminées. */
+/** Classement du tournoi à partir de ses sessions terminées. */
 function rankSessions(sessions: LoadedSession[], bestCount?: number) {
 
   const participations: SessionParticipation[] = sessions.flatMap((s) =>
@@ -102,28 +102,21 @@ function rankSessions(sessions: LoadedSession[], bestCount?: number) {
   const sessionNames = new Map(sessions.map((s) => [s.id, s.name]));
 
   return {
-    standings: computeGlobalStandings(participations, bestCount),
+    standings: computeTournamentStandings(participations, bestCount),
     players,
     sessionNames,
     finishedCount: sessions.length,
   };
 }
 
-/** Classement général des sessions libres (hors tournoi) : meilleures sessions terminées de chaque joueur. */
-export async function getGlobalView() {
-  const sessions = await db.session.findMany({
-    where: { status: "FINISHED", tournamentId: null },
-    include: sessionInclude,
-    orderBy: { date: "asc" },
-  });
-  return rankSessions(sessions);
-}
-
 /** Tournoi + ses sessions + classement du tournoi (sessions terminées ; toutes retenues par défaut). */
 export async function getTournamentView(id: number) {
   const tournament = await db.tournament.findUnique({
     where: { id },
-    include: { sessions: { include: sessionInclude, orderBy: [{ date: "asc" }, { id: "asc" }] } },
+    include: {
+      sessions: { include: sessionInclude, orderBy: [{ date: "asc" }, { id: "asc" }] },
+      players: { include: { player: true }, orderBy: { registeredAt: "asc" } },
+    },
   });
   if (!tournament) return null;
 
@@ -131,7 +124,7 @@ export async function getTournamentView(id: number) {
     tournament.sessions.filter((s) => s.status === "FINISHED"),
     tournament.bestSessionsCount ?? Infinity,
   );
-  // Les inscrits à au moins une session, y compris sur des sessions pas encore terminées.
-  const participants = new Map(tournament.sessions.flatMap((s) => s.players.map((p) => [p.playerId, p.player] as const)));
+  // Les inscrits au tournoi (ils peuvent ne pas encore avoir joué).
+  const participants = new Map(tournament.players.map((p) => [p.playerId, p.player] as const));
   return { tournament, standings, players, participants, sessionNames, finishedCount };
 }

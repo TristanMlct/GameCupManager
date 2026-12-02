@@ -8,6 +8,11 @@ import { db } from "@/lib/db";
 import { parsePointsTable, parseScore } from "@/lib/ranking";
 import { parseHttpUrl } from "@/lib/format";
 import {
+  addPlayersToTournament,
+  addTournamentPlayersToSession,
+  removePlayersFromTournament,
+} from "@/lib/registrations";
+import {
   MAX_BRACKET_PLAYERS,
   MIN_BRACKET_PLAYERS,
   generateBracket,
@@ -44,7 +49,7 @@ const isUniqueError = (e: unknown) => e instanceof Prisma.PrismaClientKnownReque
 const isFkError = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2003";
 
 const SCORE_TYPES: ScoreType[] = ["HIGHER_WINS", "LOWER_WINS", "RANK"];
-const STATUSES: SessionStatus[] = ["DRAFT", "OPEN", "IN_PROGRESS", "FINISHED"];
+const STATUSES: SessionStatus[] = ["DRAFT", "UPCOMING", "IN_PROGRESS", "FINISHED"];
 const TOURNAMENT_STATUSES: TournamentStatus[] = ["DRAFT", "ACTIVE", "FINISHED"];
 const FORMATS: RoundFormat[] = ["RANKING", "BRACKET"];
 
@@ -190,6 +195,17 @@ export async function deleteTournament(fd: FormData) {
   done("/admin/tournaments", "Tournoi supprimé.");
 }
 
+/** Remplace la liste des inscrits du tournoi (joueurs sans compte GitLab, corrections). */
+export async function setTournamentPlayers(fd: FormData) {
+  await requireAdmin();
+  const id = int(fd, "id");
+  const wanted = new Set(fd.getAll("playerIds").map(Number).filter(Number.isInteger));
+  const current = new Set((await db.tournamentPlayer.findMany({ where: { tournamentId: id } })).map((r) => r.playerId));
+  await removePlayersFromTournament(id, [...current].filter((p) => !wanted.has(p)));
+  await addPlayersToTournament(id, [...wanted].filter((p) => !current.has(p)));
+  done(`/admin/tournaments/${id}`, `${wanted.size} joueur(s) inscrit(s) au tournoi.`, "inscrits");
+}
+
 export async function addTournamentSession(fd: FormData) {
   await requireAdmin();
   const tournamentId = int(fd, "tournamentId");
@@ -198,21 +214,13 @@ export async function addTournamentSession(fd: FormData) {
   const date = parseDate(str(fd, "date"));
   if (!name || !date) back(path, { erreur: "Nom et date obligatoires." });
   const session = await db.session.create({ data: { name, date, tournamentId } });
-  done(`/admin/sessions/${session.id}`, "Session créée dans le tournoi. Ajoutez maintenant les jeux.");
+  await addTournamentPlayersToSession(session.id, tournamentId);
+  done(`/admin/sessions/${session.id}`, "Session créée avec les inscrits du tournoi. Ajoutez maintenant les jeux.");
 }
 
 // ---------------------------------------------------------------------------
 // Sessions
 // ---------------------------------------------------------------------------
-
-export async function createSession(fd: FormData) {
-  await requireAdmin();
-  const name = str(fd, "name");
-  const date = parseDate(str(fd, "date"));
-  if (!name || !date) back("/admin/sessions", { erreur: "Nom et date obligatoires." });
-  const session = await db.session.create({ data: { name, date } });
-  done(`/admin/sessions/${session.id}`, "Session créée. Ajoutez maintenant les joueurs et les jeux.");
-}
 
 export async function updateSession(fd: FormData) {
   await requireAdmin();
@@ -229,7 +237,11 @@ export async function updateSession(fd: FormData) {
       back(path, { erreur: "Tournoi introuvable." });
     }
   }
+  const before = await db.session.findUniqueOrThrow({ where: { id } });
   await db.session.update({ where: { id }, data });
+  if (data.tournamentId && data.tournamentId !== before.tournamentId) {
+    await addTournamentPlayersToSession(id, data.tournamentId as number);
+  }
   done(path, "Session enregistrée.");
 }
 

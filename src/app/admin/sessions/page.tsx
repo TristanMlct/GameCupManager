@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { fmtDate, toDateInput } from "@/lib/format";
+import { fmtDate } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Flash, type FlashParams } from "@/components/Flash";
-import { createSession } from "../actions";
 
 export default async function AdminSessionsPage({ searchParams }: { searchParams: FlashParams }) {
   const sessions = await db.session.findMany({
     orderBy: { date: "desc" },
-    include: { _count: { select: { players: true, rounds: true } } },
+    include: { tournament: true, _count: { select: { players: true, rounds: true } } },
   });
 
   return (
@@ -16,25 +15,17 @@ export default async function AdminSessionsPage({ searchParams }: { searchParams
       <h1>Sessions</h1>
       <Flash {...await searchParams} />
 
-      <form action={createSession} className="card inline-form">
-        <label className="grow">
-          Nom de la session
-          <input name="name" required placeholder="ex. Tournoi de Noël" />
-        </label>
-        <label>
-          Date
-          <input type="date" name="date" required defaultValue={toDateInput(new Date())} />
-        </label>
-        <button type="submit" className="primary">
-          Créer
-        </button>
-      </form>
+      <p className="muted">
+        Les sessions se créent depuis un <Link href="/admin/tournaments">tournoi</Link>. Une session sans tournoi (ancienne)
+        n&apos;apparaît dans aucun classement : rattachez-la à un tournoi depuis sa page.
+      </p>
 
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Session</th>
+              <th>Tournoi</th>
               <th>Date</th>
               <th>Statut</th>
               <th className="num">Joueurs</th>
@@ -49,6 +40,7 @@ export default async function AdminSessionsPage({ searchParams }: { searchParams
                     <strong>{s.name}</strong>
                   </Link>
                 </td>
+                <td className="muted">{s.tournament?.name ?? "—"}</td>
                 <td>{fmtDate(s.date)}</td>
                 <td>
                   <StatusBadge status={s.status} />

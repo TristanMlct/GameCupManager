@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  computeGlobalStandings,
+  computeTournamentStandings,
   computeSessionStandings,
   parsePointsTable,
   parseScore,
@@ -152,7 +152,7 @@ describe("sessionRankPoints", () => {
   });
 });
 
-describe("computeGlobalStandings", () => {
+describe("computeTournamentStandings", () => {
   const p = (sessionId: number, playerId: number, rank: number): SessionParticipation => ({
     sessionId,
     playerId,
@@ -161,20 +161,26 @@ describe("computeGlobalStandings", () => {
   });
 
   it("ne retient que les 3 meilleures sessions", () => {
-    const g = computeGlobalStandings([p(1, 1, 1), p(2, 1, 2), p(3, 1, 3), p(4, 1, 10)]);
+    const g = computeTournamentStandings([p(1, 1, 1), p(2, 1, 2), p(3, 1, 3), p(4, 1, 10)], 3);
     expect(g[0].total).toBe(25 + 18 + 15);
     expect(g[0].best.map((b) => b.sessionId)).toEqual([1, 2, 3]);
     expect(g[0].sessionsPlayed).toBe(4);
   });
 
-  it("moins de 3 sessions : on additionne celles qui existent", () => {
-    const g = computeGlobalStandings([p(1, 1, 1)]);
+  it("par défaut, toutes les sessions comptent", () => {
+    const g = computeTournamentStandings([p(1, 1, 1), p(2, 1, 2), p(3, 1, 3), p(4, 1, 10)]);
+    expect(g[0].total).toBe(25 + 18 + 15 + 1);
+    expect(g[0].best).toHaveLength(4);
+  });
+
+  it("moins de sessions que le nombre retenu : on additionne celles qui existent", () => {
+    const g = computeTournamentStandings([p(1, 1, 1)]);
     expect(g[0].total).toBe(25);
   });
 
   it("égalité de total : départage par la meilleure session", () => {
     // J1 : 25 + 15 = 40 ; J2 : 18 + 18 + 4 = 40 → J1 devant (25 > 18)
-    const g = computeGlobalStandings([p(1, 1, 1), p(2, 1, 3), p(1, 2, 2), p(2, 2, 2), p(3, 2, 8)]);
+    const g = computeTournamentStandings([p(1, 1, 1), p(2, 1, 3), p(1, 2, 2), p(2, 2, 2), p(3, 2, 8)], 3);
     expect(g.map((x) => [x.playerId, x.total, x.rank])).toEqual([
       [1, 40, 1],
       [2, 40, 2],
@@ -182,12 +188,12 @@ describe("computeGlobalStandings", () => {
   });
 
   it("égalité parfaite : départage au nombre de sessions, sinon même rang", () => {
-    const g1 = computeGlobalStandings([p(1, 1, 1), p(1, 2, 1), p(2, 2, 11)], 1);
+    const g1 = computeTournamentStandings([p(1, 1, 1), p(1, 2, 1), p(2, 2, 11)], 1);
     expect(g1.map((x) => [x.playerId, x.rank])).toEqual([
       [2, 1],
       [1, 2],
     ]);
-    const g2 = computeGlobalStandings([p(1, 1, 1), p(1, 2, 1)]);
+    const g2 = computeTournamentStandings([p(1, 1, 1), p(1, 2, 1)]);
     expect(g2.map((x) => x.rank)).toEqual([1, 1]);
   });
 });

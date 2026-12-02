@@ -33,11 +33,11 @@ import {
 /** Transitions de statut proposées ; la première est l'action principale. */
 const TRANSITIONS = {
   DRAFT: [
-    { status: "OPEN", label: "📣 Ouvrir les inscriptions (rendre visible)" },
+    { status: "UPCOMING", label: "📣 Publier la session (à venir)" },
     { status: "IN_PROGRESS", label: "▶ Démarrer directement" },
   ],
-  OPEN: [
-    { status: "IN_PROGRESS", label: "▶ Démarrer la session (clôt les inscriptions)" },
+  UPCOMING: [
+    { status: "IN_PROGRESS", label: "▶ Démarrer la session" },
     { status: "DRAFT", label: "Repasser en brouillon" },
   ],
   IN_PROGRESS: [{ status: "FINISHED", label: "🏁 Terminer la session (compte au classement)" }],
@@ -178,7 +178,14 @@ export default async function AdminSessionPage({
 
       {/* ---------------- Joueurs ---------------- */}
       <section className="card" id="joueurs">
-        <h2>Joueurs inscrits ({registered.size})</h2>
+        <h2>Participants ({registered.size})</h2>
+        {session.tournament && (
+          <p className="muted small">
+            Par défaut, tous les inscrits au tournoi participent. Décochez un joueur absent ce jour-là, ou ajoutez
+            un joueur sans compte.{" "}
+            <Link href={`/admin/tournaments/${session.tournament.id}#inscrits`}>Gérer les inscrits du tournoi</Link>
+          </p>
+        )}
         {allPlayers.length === 0 ? (
           <p className="muted">
             Aucun joueur. <Link href="/admin/players">Créer des joueurs</Link>
@@ -198,7 +205,7 @@ export default async function AdminSessionPage({
               ))}
             </div>
             <div className="row">
-              <button type="submit">Mettre à jour les inscrits</button>
+              <button type="submit">Mettre à jour les participants</button>
               <span className="muted small">
                 Retirer un joueur efface ses scores dans cette session. <Link href="/admin/players">Gérer les joueurs</Link>
               </span>

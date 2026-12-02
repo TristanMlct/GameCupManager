@@ -96,8 +96,6 @@ de migration.
 {{- define "gcm.env" -}}
 - name: APP_URL
   value: {{ .Values.app.url | quote }}
-- name: BEST_SESSIONS_COUNT
-  value: {{ .Values.app.bestSessionsCount | quote }}
 - name: ADMIN_USERNAMES
   value: {{ .Values.app.adminUsernames | quote }}
 {{- with .Values.app.gitlab }}

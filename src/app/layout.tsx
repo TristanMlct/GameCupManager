@@ -23,9 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               🏆 Tournoi mini-jeux
             </Link>
             <nav>
-              <Link href="/">Classement général</Link>
-              <Link href="/tournois">Tournois</Link>
-              <Link href="/sessions">Sessions</Link>
+              <Link href="/">Tournois</Link>
               {user ? (
                 <>
                   {user.isAdmin && <Link href="/admin">Administration</Link>}

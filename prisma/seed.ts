@@ -37,6 +37,7 @@ function fakeValue(scoreType: ScoreType, skill: number, i: number, n: number) {
 
 async function main() {
   await db.bracketMatch.deleteMany();
+  await db.tournamentPlayer.deleteMany();
   await db.result.deleteMany();
   await db.round.deleteMany();
   await db.sessionPlayer.deleteMany();
@@ -54,8 +55,20 @@ async function main() {
     { name: "Afterwork d'octobre", date: "2026-10-16", status: "FINISHED", games: [3, 4, 1, 0], players: 10, filled: 4 },
     { name: "Challenge Halloween", date: "2026-10-31", status: "FINISHED", games: [2, 3], players: 7, filled: 2 },
     { name: "Tournoi de novembre", date: "2026-11-27", status: "FINISHED", games: [0, 4, 1], players: 9, filled: 3 },
-    { name: "Tournoi de Noël", date: "2026-12-18", status: "IN_PROGRESS", games: [1, 0, 3, 2], players: 10, filled: 2 },
   ] as const;
+
+  // Anciennes sessions : un tournoi terminé (les 3 meilleures sessions de chaque joueur comptent)
+  const monthly = await db.tournament.create({
+    data: {
+      name: "Tournois mensuels 2026",
+      description: "Une session par mois depuis la rentrée.",
+      startDate: new Date("2026-09-18T12:00:00Z"),
+      endDate: new Date("2026-11-27T12:00:00Z"),
+      status: "FINISHED",
+      bestSessionsCount: 3,
+    },
+  });
+  await db.tournamentPlayer.createMany({ data: players.map((p) => ({ tournamentId: monthly.id, playerId: p.id })) });
 
   for (const [si, s] of sessions.entries()) {
     const roster = [...players].sort(() => rand() - 0.5).slice(0, s.players);
@@ -64,6 +77,7 @@ async function main() {
         name: s.name,
         date: new Date(`${s.date}T12:00:00Z`),
         status: s.status,
+        tournamentId: monthly.id,
         players: { create: roster.map((p) => ({ playerId: p.id })) },
       },
     });
@@ -89,11 +103,16 @@ async function main() {
   const tournament = await db.tournament.create({
     data: {
       name: "Tournoi des fêtes 2026",
-      description: "Un tournoi sur plusieurs jours entre Noël et le Nouvel An : inscrivez-vous aux sessions qui vous conviennent !",
+      description: "Un tournoi sur plusieurs jours entre Noël et le Nouvel An : inscrivez-vous une fois pour participer à toutes les sessions !",
       startDate: new Date("2026-12-24T12:00:00Z"),
       endDate: new Date("2026-12-31T12:00:00Z"),
       status: "ACTIVE",
     },
+  });
+  // Les inscrits au tournoi : ils jouent par défaut toutes les sessions
+  const festiveRoster = [...players].sort(() => rand() - 0.5).slice(0, 8);
+  await db.tournamentPlayer.createMany({
+    data: festiveRoster.map((p) => ({ tournamentId: tournament.id, playerId: p.id })),
   });
 
   const makeBracket = async (roundId: number, roster: { id: number }[], playedMatches: number) => {
@@ -115,13 +134,13 @@ async function main() {
   };
 
   const festive = [
-    { name: "Jour 1 — Réveillon de Noël", date: "2026-12-24", status: "FINISHED", players: 8, bracketPlayed: 99 },
-    { name: "Jour 2 — Lendemain de fête", date: "2026-12-26", status: "IN_PROGRESS", players: 8, bracketPlayed: 3 },
-    { name: "Jour 3 — Réveillon du Nouvel An", date: "2026-12-31", status: "OPEN", players: 3, bracketPlayed: 0 },
+    { name: "Jour 1 — Réveillon de Noël", date: "2026-12-24", status: "FINISHED", bracketPlayed: 99 },
+    { name: "Jour 2 — Lendemain de fête", date: "2026-12-26", status: "IN_PROGRESS", bracketPlayed: 3 },
+    { name: "Jour 3 — Réveillon du Nouvel An", date: "2026-12-31", status: "UPCOMING", bracketPlayed: 0 },
   ] as const;
 
   for (const [i, f] of festive.entries()) {
-    const roster = [...players].sort(() => rand() - 0.5).slice(0, f.players);
+    const roster = festiveRoster;
     const session = await db.session.create({
       data: {
         name: f.name,
@@ -137,7 +156,7 @@ async function main() {
     const bracketRound = await db.round.create({
       data: { sessionId: session.id, gameId: babyfoot.id, position: 2, format: "BRACKET", coefficient: 2, externalUrl: i === 0 ? "https://challonge.com/fr" : null },
     });
-    if (f.status === "OPEN") continue;
+    if (f.status === "UPCOMING") continue;
     const ordered = [...roster].sort((a, b) => skill.get(b.id)! + rand() * 0.6 - (skill.get(a.id)! + rand() * 0.6));
     if (f.status === "FINISHED" || i === 1) {
       await db.result.createMany({
@@ -147,7 +166,7 @@ async function main() {
     await makeBracket(bracketRound.id, roster, f.bracketPlayed);
   }
 
-  console.log(`Seed OK : ${players.length} joueurs, ${games.length} jeux, ${sessions.length + festive.length} sessions, 1 tournoi.`);
+  console.log(`Seed OK : ${players.length} joueurs, ${games.length} jeux, ${sessions.length + festive.length} sessions, 2 tournois.`);
 }
 
 main().finally(() => db.$disconnect());

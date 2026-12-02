@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSessionView } from "@/lib/standings";
+import { db } from "@/lib/db";
 import { getAdmin, getUser } from "@/lib/auth";
 import { getCurrentPlayer } from "@/lib/players";
 import { isSessionPublic } from "@/lib/visibility";
 import { fmtDate } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Flash, type FlashParams } from "@/components/Flash";
-import { RegisterButton } from "@/components/Registration";
+import { TournamentRegistration } from "@/components/Registration";
 import { RoundDetail, SessionStandingsTable } from "@/components/SessionStandings";
 
 export default async function SessionPage({
@@ -26,7 +27,13 @@ export default async function SessionPage({
   const user = await getUser();
   const player = await getCurrentPlayer();
   const registered = player ? session.players.some((p) => p.playerId === player.id) : false;
-  const returnTo = `/sessions/${session.id}`;
+  const tournament = session.tournament;
+  const isRegisteredToTournament =
+    tournament && player
+      ? Boolean(await db.tournamentPlayer.findUnique({
+          where: { tournamentId_playerId: { tournamentId: tournament.id, playerId: player.id } },
+        }))
+      : false;
 
   return (
     <>
@@ -57,26 +64,35 @@ export default async function SessionPage({
       </div>
       <Flash {...await searchParams} />
 
-      {(session.status === "OPEN" || registered) && (
+      {registered && (
         <div className="card register-box">
           <p>
-            {session.status === "OPEN"
-              ? "Les inscriptions sont ouvertes pour cette session."
-              : "Vous participez à cette session."}
+            <span className="registered">✓ Vous participez à cette session.</span>
           </p>
-          <RegisterButton
-            sessionId={session.id}
-            status={session.status}
-            registered={registered}
-            ctx={{ loggedIn: Boolean(user), hasPlayer: Boolean(player) }}
-            returnTo={returnTo}
-          />
+        </div>
+      )}
+      {!registered && tournament?.status === "ACTIVE" && session.status !== "FINISHED" && (
+        <div className="card register-box">
+          <p>
+            {isRegisteredToTournament
+              ? "Vous êtes inscrit au tournoi, mais un administrateur vous a retiré de cette session."
+              : "L'inscription se fait au niveau du tournoi : vous jouerez toutes ses sessions."}
+          </p>
+          {!isRegisteredToTournament && (
+            <TournamentRegistration
+              tournamentId={tournament.id}
+              registered={false}
+              open
+              ctx={{ loggedIn: Boolean(user), hasPlayer: Boolean(player) }}
+              returnTo={`/sessions/${session.id}`}
+            />
+          )}
         </div>
       )}
 
-      {session.players.length > 0 && session.status === "OPEN" && (
+      {session.players.length > 0 && session.status !== "FINISHED" && (
         <details className="card">
-          <summary>Inscrits ({session.players.length})</summary>
+          <summary>Participants ({session.players.length})</summary>
           <p className="small">{session.players.map((p) => p.player.name).join(" · ")}</p>
         </details>
       )}

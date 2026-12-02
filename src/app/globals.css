@@ -151,11 +151,11 @@ td input.coef, input.coef { width: 4.5rem; }
 h3 .badge { margin-left: 0.4rem; }
 
 /* --- Badges de statut --- */
-.badge-open { background: #fef3c7; color: #92400e; }
+.badge-upcoming { background: #fef3c7; color: #92400e; }
 .badge-t-active { background: #dbeafe; color: #1d4ed8; }
 .badge-t-finished { background: var(--success-bg); color: var(--success-text); }
 @media (prefers-color-scheme: dark) {
-  .badge-open { background: #44360f; color: #fcd34d; }
+  .badge-upcoming { background: #44360f; color: #fcd34d; }
   .badge-t-active { background: #1e2f55; color: #9cc0ff; }
 }
 

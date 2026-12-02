@@ -4,7 +4,13 @@ import { db } from "@/lib/db";
 import { fmtDate, toDateInput } from "@/lib/format";
 import { StatusBadge, TournamentStatusBadge } from "@/components/StatusBadge";
 import { Flash, type FlashParams } from "@/components/Flash";
-import { addTournamentSession, deleteTournament, saveTournament, setTournamentStatus } from "../../actions";
+import {
+  addTournamentSession,
+  deleteTournament,
+  saveTournament,
+  setTournamentPlayers,
+  setTournamentStatus,
+} from "../../actions";
 
 const NEXT_STATUS = {
   DRAFT: [{ status: "ACTIVE", label: "🚀 Publier le tournoi", primary: true }],
@@ -31,10 +37,13 @@ export default async function AdminTournamentPage({
             orderBy: [{ date: "asc" }, { id: "asc" }],
             include: { _count: { select: { players: true, rounds: true } } },
           },
+          players: true,
         },
       })
     : null;
   if (!tournament) notFound();
+  const allPlayers = await db.player.findMany({ orderBy: { name: "asc" } });
+  const registered = new Set(tournament.players.map((p) => p.playerId));
   const lastDate = tournament.sessions.at(-1)?.date ?? tournament.startDate;
 
   return (
@@ -62,7 +71,7 @@ export default async function AdminTournamentPage({
       {tournament.status === "DRAFT" && (
         <p className="muted small">
           Brouillon : le tournoi et ses sessions sont invisibles du public. Préparez les sessions et leurs jeux,
-          puis publiez-le ; ouvrez ensuite les inscriptions session par session.
+          puis publiez-le : les collègues pourront alors s&apos;y inscrire (une seule inscription pour toutes les sessions).
         </p>
       )}
 
@@ -157,9 +166,39 @@ export default async function AdminTournamentPage({
           </button>
         </form>
         <p className="hint">
-          Les inscriptions se gèrent session par session : passez la session en « Inscriptions ouvertes » depuis sa
-          page. Les sessions existantes peuvent aussi être rattachées à ce tournoi depuis leur page.
+          Une nouvelle session reprend tous les inscrits du tournoi. Les sessions existantes peuvent aussi être
+          rattachées à ce tournoi depuis leur page.
         </p>
+      </section>
+
+      <section className="card" id="inscrits">
+        <h2>Inscrits ({registered.size})</h2>
+        <p className="muted small">
+          Les collègues s&apos;inscrivent eux-mêmes une fois le tournoi publié. Ajouter ou retirer un joueur ici met à
+          jour ses sessions pas encore commencées (les sessions en cours ou terminées ne changent pas).
+        </p>
+        {allPlayers.length === 0 ? (
+          <p className="muted">Aucun joueur pour l&apos;instant.</p>
+        ) : (
+          <form action={setTournamentPlayers} className="stack">
+            <input type="hidden" name="id" value={tournament.id} />
+            <div className="checkbox-grid">
+              {allPlayers.map((p) => (
+                <label key={p.id} className="checkbox">
+                  <input type="checkbox" name="playerIds" value={p.id} defaultChecked={registered.has(p.id)} />
+                  <span>
+                    {p.name}
+                    {p.team && <span className="muted small"> · {p.team}</span>}
+                    {p.gitlabUsername && <span className="muted small"> · GitLab</span>}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div>
+              <button type="submit">Mettre à jour les inscrits</button>
+            </div>
+          </form>
+        )}
       </section>
 
       <details className="danger-zone">

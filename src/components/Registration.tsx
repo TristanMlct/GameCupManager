@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { registerToSession, unregisterFromSession } from "@/app/tournois/actions";
+import { registerToTournament, unregisterFromTournament } from "@/app/tournois/actions";
 
 export interface RegistrationContext {
   loggedIn: boolean;
@@ -7,23 +7,23 @@ export interface RegistrationContext {
   hasPlayer: boolean;
 }
 
-/** Bouton d'inscription / désinscription à une session, selon l'état de l'utilisateur. */
-export function RegisterButton({
-  sessionId,
-  status,
+/** Inscription / désinscription au tournoi, selon l'état de l'utilisateur. */
+export function TournamentRegistration({
+  tournamentId,
   registered,
+  open,
   ctx,
   returnTo,
 }: {
-  sessionId: number;
-  status: string;
+  tournamentId: number;
   registered: boolean;
+  /** Inscriptions possibles (tournoi publié et pas terminé) */
+  open: boolean;
   ctx: RegistrationContext;
   returnTo: string;
 }) {
-  if (status !== "OPEN") {
-    return registered ? <span className="registered">✓ Inscrit</span> : null;
-  }
+  if (!open) return registered ? <span className="registered">✓ Inscrit</span> : null;
+
   if (!ctx.loggedIn) {
     return (
       <Link className="button primary" href={`/login?next=${encodeURIComponent(returnTo)}`}>
@@ -36,11 +36,10 @@ export function RegisterButton({
   return (
     <div className="row">
       {registered && <span className="registered">✓ Inscrit</span>}
-      <form action={registered ? unregisterFromSession : registerToSession}>
-        <input type="hidden" name="sessionId" value={sessionId} />
-        <input type="hidden" name="returnTo" value={returnTo} />
+      <form action={registered ? unregisterFromTournament : registerToTournament}>
+        <input type="hidden" name="tournamentId" value={tournamentId} />
         <button type="submit" className={registered ? "" : "primary"}>
-          {registered ? "Se désinscrire" : "S'inscrire"}
+          {registered ? "Se désinscrire" : "S'inscrire au tournoi"}
         </button>
       </form>
     </div>

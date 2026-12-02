@@ -10,7 +10,6 @@
  *               finale (25-18-15-…), on additionne les meilleures sessions.
  */
 import {
-  BEST_SESSIONS_COUNT,
   SESSION_PARTICIPATION_POINTS,
   SESSION_RANK_POINTS,
 } from "./config";
@@ -128,7 +127,7 @@ export function computeSessionStandings(playerIds: number[], rounds: RoundInput[
 }
 
 // ---------------------------------------------------------------------------
-// Classement général
+// Classement d'un tournoi
 // ---------------------------------------------------------------------------
 
 export interface SessionParticipation {
@@ -138,7 +137,7 @@ export interface SessionParticipation {
   rankPoints: number;
 }
 
-export interface GlobalStanding {
+export interface TournamentStanding {
   playerId: number;
   rank: number;
   /** Somme des meilleures sessions */
@@ -152,7 +151,7 @@ export interface GlobalStanding {
  * Départage, dans l'ordre : total, meilleure session, 2e meilleure, …,
  * puis nombre de sessions jouées. Si tout est égal : même rang.
  */
-function compareGlobal(a: Omit<GlobalStanding, "rank">, b: Omit<GlobalStanding, "rank">): number {
+function compareStandings(a: Omit<TournamentStanding, "rank">, b: Omit<TournamentStanding, "rank">): number {
   if (a.total !== b.total) return b.total - a.total;
   for (let i = 0; i < Math.max(a.best.length, b.best.length); i++) {
     const pa = a.best[i]?.rankPoints ?? 0;
@@ -162,10 +161,10 @@ function compareGlobal(a: Omit<GlobalStanding, "rank">, b: Omit<GlobalStanding, 
   return b.sessionsPlayed - a.sessionsPlayed;
 }
 
-export function computeGlobalStandings(
+export function computeTournamentStandings(
   participations: SessionParticipation[],
-  bestCount: number = BEST_SESSIONS_COUNT,
-): GlobalStanding[] {
+  bestCount: number = Infinity,
+): TournamentStanding[] {
   const byPlayer = new Map<number, SessionParticipation[]>();
   for (const p of participations) {
     const list = byPlayer.get(p.playerId) ?? [];
@@ -185,8 +184,8 @@ export function computeGlobalStandings(
     };
   });
 
-  rows.sort((a, b) => compareGlobal(a, b) || a.playerId - b.playerId);
-  return assignRanks(rows, (a, b) => compareGlobal(a, b) === 0);
+  rows.sort((a, b) => compareStandings(a, b) || a.playerId - b.playerId);
+  return assignRanks(rows, (a, b) => compareStandings(a, b) === 0);
 }
 
 /** Convertit « 10, 7; 5 3 » en [10, 7, 5, 3]. NaN si une valeur est invalide. */

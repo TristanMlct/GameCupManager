@@ -17,7 +17,7 @@ enum ScoreType {
 
 enum SessionStatus {
   DRAFT /// en préparation, invisible du public
-  OPEN /// visible, inscriptions ouvertes aux joueurs
+  UPCOMING /// visible mais pas encore commencée
   IN_PROGRESS /// en cours, classement visible en direct
   FINISHED /// terminée, compte pour le classement général
 }
@@ -35,31 +35,45 @@ enum RoundFormat {
 }
 
 model Player {
-  id             Int             @id @default(autoincrement())
-  name           String          @unique
+  id             Int                @id @default(autoincrement())
+  name           String             @unique
   team           String?
   /// Compte GitLab lié (créé à la première connexion), null pour un joueur saisi à la main
-  gitlabUsername String?         @unique
-  createdAt      DateTime        @default(now())
+  gitlabUsername String?            @unique
+  createdAt      DateTime           @default(now())
   sessions       SessionPlayer[]
   results        Result[]
-  matchesAsA     BracketMatch[]  @relation("MatchPlayerA")
-  matchesAsB     BracketMatch[]  @relation("MatchPlayerB")
-  matchesWon     BracketMatch[]  @relation("MatchWinner")
+  matchesAsA     BracketMatch[]     @relation("MatchPlayerA")
+  matchesAsB     BracketMatch[]     @relation("MatchPlayerB")
+  matchesWon     BracketMatch[]     @relation("MatchWinner")
+  tournaments    TournamentPlayer[]
 }
 
 /// Un tournoi regroupe plusieurs sessions (ex. sur plusieurs jours) avec son propre classement
 model Tournament {
-  id                Int              @id @default(autoincrement())
+  id                Int                @id @default(autoincrement())
   name              String
   description       String?
   startDate         DateTime
   endDate           DateTime
-  status            TournamentStatus @default(DRAFT)
+  status            TournamentStatus   @default(DRAFT)
   /// Nombre de meilleures sessions retenues ; null = toutes
   bestSessionsCount Int?
-  createdAt         DateTime         @default(now())
+  createdAt         DateTime           @default(now())
   sessions          Session[]
+  /// Joueurs inscrits ; ils sont ajoutés par défaut à toutes les sessions du tournoi
+  players           TournamentPlayer[]
+}
+
+/// Inscription d'un joueur à un tournoi
+model TournamentPlayer {
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  tournamentId Int
+  player       Player     @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  playerId     Int
+  registeredAt DateTime   @default(now())
+
+  @@id([tournamentId, playerId])
 }
 
 model Game {

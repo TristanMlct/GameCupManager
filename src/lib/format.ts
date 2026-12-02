@@ -6,7 +6,7 @@ export const SCORE_TYPE_LABELS = {
 
 export const STATUS_LABELS = {
   DRAFT: "Brouillon",
-  OPEN: "Inscriptions ouvertes",
+  UPCOMING: "À venir",
   IN_PROGRESS: "En cours",
   FINISHED: "Terminée",
 } as const;

@@ -38,9 +38,6 @@ app:
   # URL publique (sert au callback OAuth GitLab et aux cookies sécurisés si https)
   url: "https://gamecup.example.com"
 
-  # Nombre de meilleures sessions retenues au classement général
-  bestSessionsCount: 3
-
   # Connexion admin via le GitLab interne (laisser url vide pour désactiver)
   gitlab:
     url: ""                # ex. https://gitlab.example.com

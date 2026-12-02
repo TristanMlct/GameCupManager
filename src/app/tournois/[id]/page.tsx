@@ -6,9 +6,8 @@ import { getCurrentPlayer } from "@/lib/players";
 import { db } from "@/lib/db";
 import { fmtDate, fmtDateRange, fmtNumber, medal } from "@/lib/format";
 import { Flash, type FlashParams } from "@/components/Flash";
-import { RegisterButton } from "@/components/Registration";
+import { TournamentRegistration } from "@/components/Registration";
 import { StatusBadge, TournamentStatusBadge } from "@/components/StatusBadge";
-import { registerToTournament, unregisterFromTournament } from "../actions";
 
 export default async function TournamentPage({
   params,
@@ -25,23 +24,17 @@ export default async function TournamentPage({
 
   const user = await getUser();
   const player = await getCurrentPlayer();
-  const registeredIds = new Set(
-    player
-      ? (await db.sessionPlayer.findMany({ where: { playerId: player.id, session: { tournamentId: id } } })).map(
-          (r) => r.sessionId,
-        )
-      : [],
-  );
+  const registered = player ? participants.has(player.id) : false;
   const sessions = tournament.sessions.filter((s) => s.status !== "DRAFT" || admin);
-  const openSessions = sessions.filter((s) => s.status === "OPEN");
   const ctx = { loggedIn: Boolean(user), hasPlayer: Boolean(player) };
   const returnTo = `/tournois/${id}`;
+  const open = tournament.status === "ACTIVE";
   const best = tournament.bestSessionsCount;
 
   return (
     <>
       <p className="muted small">
-        <Link href="/tournois">← Tous les tournois</Link>
+        <Link href="/">← Tous les tournois</Link>
       </p>
       <div className="row-between wrap">
         <div>
@@ -59,37 +52,28 @@ export default async function TournamentPage({
       {tournament.description && <p>{tournament.description}</p>}
       <Flash {...await searchParams} />
 
-      {openSessions.length > 0 && (
+      {(open || registered) && (
         <div className="card register-box">
           <p>
-            <strong>Inscriptions ouvertes</strong> pour {openSessions.length} session
-            {openSessions.length > 1 ? "s" : ""}. Inscrivez-vous à toutes, ou choisissez session par session
-            ci-dessous.
+            {registered ? (
+              <>
+                <strong>Vous êtes inscrit.</strong> Vous participez à toutes les sessions du tournoi, sauf indication
+                contraire d&apos;un administrateur.
+              </>
+            ) : (
+              <>
+                <strong>Inscrivez-vous au tournoi</strong> avec votre compte entreprise : vous jouerez par défaut
+                toutes ses sessions. {participants.size > 0 && `${participants.size} inscrit${participants.size > 1 ? "s" : ""} pour l'instant.`}
+              </>
+            )}
           </p>
-          {!ctx.loggedIn ? (
-            <Link className="button primary" href={`/login?next=${encodeURIComponent(returnTo)}`}>
-              Se connecter pour s&apos;inscrire
-            </Link>
-          ) : ctx.hasPlayer ? (
-            <div className="row">
-              <form action={registerToTournament}>
-                <input type="hidden" name="tournamentId" value={id} />
-                <input type="hidden" name="returnTo" value={returnTo} />
-                <button type="submit" className="primary">
-                  S&apos;inscrire à toutes les sessions
-                </button>
-              </form>
-              {openSessions.some((s) => registeredIds.has(s.id)) && (
-                <form action={unregisterFromTournament}>
-                  <input type="hidden" name="tournamentId" value={id} />
-                  <input type="hidden" name="returnTo" value={returnTo} />
-                  <button type="submit">Tout désinscrire</button>
-                </form>
-              )}
-            </div>
-          ) : (
-            <span className="muted small">Inscription réservée aux comptes GitLab</span>
-          )}
+          <TournamentRegistration
+            tournamentId={id}
+            registered={registered}
+            open={open}
+            ctx={ctx}
+            returnTo={returnTo}
+          />
         </div>
       )}
 
@@ -105,17 +89,10 @@ export default async function TournamentPage({
                   <Link href={`/sessions/${s.id}`}>{s.name}</Link> <StatusBadge status={s.status} />
                 </h3>
                 <p className="muted small">
-                  {fmtDate(s.date)} · {s.players.length} inscrit{s.players.length > 1 ? "s" : ""}
+                  {fmtDate(s.date)} · {s.players.length} participant{s.players.length > 1 ? "s" : ""}
                   {s.rounds.length > 0 && <> · {s.rounds.map((r) => r.game.name).join(", ")}</>}
                 </p>
               </div>
-              <RegisterButton
-                sessionId={s.id}
-                status={s.status}
-                registered={registeredIds.has(s.id)}
-                ctx={ctx}
-                returnTo={returnTo}
-              />
             </div>
           ))}
         </div>
@@ -179,7 +156,7 @@ export default async function TournamentPage({
 
       {participants.size > 0 && (
         <details className="card">
-          <summary>Participants ({participants.size})</summary>
+          <summary>Inscrits ({participants.size})</summary>
           <p className="small">
             {[...participants.values()]
               .sort((a, b) => a.name.localeCompare(b.name, "fr"))

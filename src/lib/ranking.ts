@@ -3,7 +3,8 @@
  *
  *  1. Manche  : on trie les scores selon le type de jeu ; rang « olympique »
  *               (ex æquo = même rang, le suivant saute : 1, 1, 3).
- *               Points de manche = N − rang + 1 (N = joueurs ayant un score).
+ *               Points de manche = N − rang + 1 (N = joueurs ayant un score),
+ *               ou, si la manche définit un barème, les points de la place.
  *  2. Session : somme des points de manche × coefficient.
  *  3. Global  : chaque session terminée rapporte des points selon la place
  *               finale (25-18-15-…), on additionne les meilleures sessions.
@@ -15,6 +16,12 @@ import {
 } from "./config";
 
 export type ScoreType = "HIGHER_WINS" | "LOWER_WINS" | "RANK";
+
+/**
+ * Comment lire les valeurs d'une manche. « PLACED » (interne, ex. tableau à élimination directe) :
+ * la valeur est déjà la place finale, ex æquo et trous compris (1, 2, 3, 3, 5…), et n'est pas recalculée.
+ */
+export type RoundScoring = ScoreType | "PLACED";
 
 const EPSILON = 1e-9;
 
@@ -44,14 +51,26 @@ export interface RoundResultRanked extends RoundResultInput {
   points: number;
 }
 
-export function rankRound(results: RoundResultInput[], scoreType: ScoreType): RoundResultRanked[] {
+/**
+ * `pointsTable` : points par place (1er, 2e…). Les places au-delà du barème rapportent 0.
+ * Vide ou absent : N − rang + 1 (N = nombre de joueurs classés).
+ */
+export function rankRound(
+  results: RoundResultInput[],
+  scoreType: RoundScoring,
+  pointsTable?: readonly number[] | null,
+): RoundResultRanked[] {
   // Pour HIGHER_WINS on trie décroissant ; pour LOWER_WINS et RANK, croissant.
   const dir = scoreType === "HIGHER_WINS" ? -1 : 1;
   const sorted = [...results].sort((a, b) => dir * (a.value - b.value) || a.playerId - b.playerId);
   const n = sorted.length;
-  return assignRanks(sorted, (a, b) => Math.abs(a.value - b.value) < EPSILON).map((r) => ({
+  const ranked =
+    scoreType === "PLACED"
+      ? sorted.map((r) => ({ ...r, rank: r.value }))
+      : assignRanks(sorted, (a, b) => Math.abs(a.value - b.value) < EPSILON);
+  return ranked.map((r) => ({
     ...r,
-    points: n - r.rank + 1,
+    points: pointsTable?.length ? (pointsTable[r.rank - 1] ?? 0) : n - r.rank + 1,
   }));
 }
 
@@ -62,7 +81,9 @@ export function rankRound(results: RoundResultInput[], scoreType: ScoreType): Ro
 export interface RoundInput {
   id: number;
   coefficient: number;
-  scoreType: ScoreType;
+  scoreType: RoundScoring;
+  /** Barème personnalisé (points par place) ; vide = N − rang + 1 */
+  pointsTable?: readonly number[] | null;
   results: RoundResultInput[];
 }
 
@@ -88,7 +109,7 @@ export function computeSessionStandings(playerIds: number[], rounds: RoundInput[
   for (const round of rounds) {
     // Seuls les joueurs inscrits à la session sont pris en compte.
     const results = round.results.filter((r) => totals.has(r.playerId));
-    for (const r of rankRound(results, round.scoreType)) {
+    for (const r of rankRound(results, round.scoreType, round.pointsTable)) {
       const t = totals.get(r.playerId)!;
       const weighted = round2(r.points * round.coefficient);
       t.points = round2(t.points + weighted);
@@ -166,6 +187,15 @@ export function computeGlobalStandings(
 
   rows.sort((a, b) => compareGlobal(a, b) || a.playerId - b.playerId);
   return assignRanks(rows, (a, b) => compareGlobal(a, b) === 0);
+}
+
+/** Convertit « 10, 7; 5 3 » en [10, 7, 5, 3]. NaN si une valeur est invalide. */
+export function parsePointsTable(raw: string): number[] {
+  const parts = raw.split(/[\s,;]+/).filter(Boolean);
+  return parts.map((p) => {
+    const n = Number(p);
+    return Number.isFinite(n) && n >= 0 ? n : NaN;
+  });
 }
 
 // ---------------------------------------------------------------------------

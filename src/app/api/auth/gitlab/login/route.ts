@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
-import { gitlabEnabled } from "@/lib/auth";
+import { gitlabEnabled, safeNext } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   if (!gitlabEnabled()) return NextResponse.redirect(new URL("/login", process.env.APP_URL));
 
   const state = randomBytes(24).toString("base64url");
@@ -21,5 +21,15 @@ export async function GET() {
     path: "/",
     maxAge: 600,
   });
+  const next = safeNext(req.nextUrl.searchParams.get("next"));
+  if (next) {
+    res.cookies.set("tm_next", next, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.APP_URL?.startsWith("https://") ?? false,
+      path: "/",
+      maxAge: 600,
+    });
+  }
   return res;
 }

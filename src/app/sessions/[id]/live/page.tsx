@@ -1,13 +1,14 @@
 import { notFound } from "next/navigation";
 import { getSessionView } from "@/lib/standings";
 import { getAdmin } from "@/lib/auth";
+import { isSessionPublic } from "@/lib/visibility";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { SessionStandingsTable } from "@/components/SessionStandings";
 
 export default async function LivePage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
   const view = Number.isInteger(id) ? await getSessionView(id) : null;
-  if (!view || (view.session.status === "DRAFT" && !(await getAdmin()))) notFound();
+  if (!view || (!isSessionPublic(view.session) && !(await getAdmin()))) notFound();
 
   const played = view.rounds.filter((r) => r.ranked.length > 0);
   const last = played.at(-1);

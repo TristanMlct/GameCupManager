@@ -4,20 +4,26 @@ import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
 
 /**
- * Authentification des administrateurs.
- * Les pages publiques (classements) ne demandent aucune connexion.
+ * Authentification. Les pages publiques (classements) ne demandent aucune connexion.
  *
- * - Via le GitLab interne (OAuth) : seuls les comptes listés dans ADMIN_USERNAMES.
- * - Via un mot de passe (ADMIN_PASSWORD) : pratique en développement ou en secours.
+ * - Via le GitLab interne (OAuth) : tout compte de l'entreprise peut se connecter et s'inscrire
+ *   aux sessions ; seuls les comptes listés dans ADMIN_USERNAMES administrent.
+ * - Via un mot de passe (ADMIN_PASSWORD) : accès administrateur, pratique en développement ou en secours.
  */
 
 const COOKIE = "tm_session";
 const MAX_AGE = 60 * 60 * 24 * 7; // 7 jours
 
-export interface Admin {
+export type Provider = "gitlab" | "password";
+
+export interface User {
   username: string;
   name: string;
+  provider: Provider;
+  isAdmin: boolean;
 }
+
+export type Admin = User;
 
 function secret() {
   const s = process.env.AUTH_SECRET;
@@ -38,10 +44,10 @@ export function isAllowedAdmin(username: string): boolean {
   return allowed.includes(username.toLowerCase());
 }
 
-export async function createSession(admin: Admin) {
-  const token = await new SignJWT({ name: admin.name })
+export async function createSession(user: { username: string; name: string; provider: Provider }) {
+  const token = await new SignJWT({ name: user.name, provider: user.provider })
     .setProtectedHeader({ alg: "HS256" })
-    .setSubject(admin.username)
+    .setSubject(user.username)
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
     .sign(secret());
@@ -58,21 +64,48 @@ export async function destroySession() {
   (await cookies()).delete(COOKIE);
 }
 
-export async function getAdmin(): Promise<Admin | null> {
+/** Utilisateur connecté (administrateur ou simple joueur), ou null. */
+export async function getUser(): Promise<User | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret());
-    if (!payload.sub) return null;
-    return { username: payload.sub, name: String(payload.name ?? payload.sub) };
+    const provider = payload.provider;
+    if (!payload.sub || (provider !== "gitlab" && provider !== "password")) return null;
+    return {
+      username: payload.sub,
+      name: String(payload.name ?? payload.sub),
+      provider,
+      // Le droit d'administration est relu à chaque requête : retirer un nom de ADMIN_USERNAMES
+      // le révoque immédiatement.
+      isAdmin: provider === "password" || isAllowedAdmin(payload.sub),
+    };
   } catch {
     return null;
   }
 }
 
+export async function getAdmin(): Promise<Admin | null> {
+  const user = await getUser();
+  return user?.isAdmin ? user : null;
+}
+
 /** À appeler en tête de chaque page et action d'administration. */
 export async function requireAdmin(): Promise<Admin> {
-  const admin = await getAdmin();
-  if (!admin) redirect("/login");
-  return admin;
+  const user = await getUser();
+  if (!user) redirect("/login");
+  if (!user.isAdmin) redirect("/?erreur=" + encodeURIComponent("Accès réservé aux administrateurs."));
+  return user;
+}
+
+/** Chemin interne sûr pour une redirection après connexion (jamais d'URL externe). */
+export function safeNext(raw: string | null | undefined): string | null {
+  return raw && /^\/(?![/\\])/.test(raw) ? raw : null;
+}
+
+/** Exige une connexion ; `next` = page où revenir ensuite. */
+export async function requireUser(next: string): Promise<User> {
+  const user = await getUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  return user;
 }

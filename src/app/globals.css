@@ -149,3 +149,57 @@ table.big th { font-size: 1rem; }
 .nowrap { flex-wrap: nowrap; }
 td input.coef, input.coef { width: 4.5rem; }
 h3 .badge { margin-left: 0.4rem; }
+
+/* --- Badges de statut --- */
+.badge-open { background: #fef3c7; color: #92400e; }
+.badge-t-active { background: #dbeafe; color: #1d4ed8; }
+.badge-t-finished { background: var(--success-bg); color: var(--success-text); }
+@media (prefers-color-scheme: dark) {
+  .badge-open { background: #44360f; color: #fcd34d; }
+  .badge-t-active { background: #1e2f55; color: #9cc0ff; }
+}
+
+/* --- Tournois --- */
+.hero { border-left: 4px solid var(--primary); }
+.hero h2 { margin: 0 0 0.25rem; }
+.sub { margin: 0 0 1rem; }
+.register-box { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.register-box p { margin: 0; }
+.session-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 0.7rem 0; border-bottom: 1px solid var(--border); }
+.session-row:last-child { border-bottom: none; }
+.session-row h3 { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.session-row p { margin: 0.15rem 0 0; }
+.registered { color: var(--success-text); font-weight: 600; }
+.round-config { border-top: 1px solid var(--border); padding: 0.6rem 0; }
+.round-config > summary { cursor: pointer; display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.round-config > summary .grow { flex: 1 1 auto; }
+.round-config form.inline-form { margin-top: 0.75rem; }
+.ext-link { font-size: 0.85rem; }
+.hint { font-size: 0.8rem; color: var(--muted); margin: 0.2rem 0 0; }
+textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; min-width: 0; }
+
+/* --- Tableau à élimination directe --- */
+.bracket { display: flex; gap: 2rem; overflow-x: auto; padding: 0.5rem 1.5rem 1rem 0.25rem; align-items: stretch; }
+.bracket-stage { display: flex; flex-direction: column; min-width: 210px; flex: 0 0 auto; }
+.bracket-stage h4 { margin: 0 0 0.4rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+.bracket-matches { display: flex; flex-direction: column; flex: 1; }
+.bracket-slot { flex: 1; display: flex; align-items: center; position: relative; padding: 0.35rem 0; }
+.bracket-match { position: relative; width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: visible; }
+.bm-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 4px 8px; min-height: 2rem; }
+.bm-row + .bm-row { border-top: 1px solid var(--border); }
+.bm-row.win { font-weight: 700; background: var(--success-bg); }
+.bm-row.win:first-child { border-radius: 7px 7px 0 0; }
+.bm-row.win:last-of-type { border-radius: 0 0 7px 7px; }
+.bm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+.bm-score { font-variant-numeric: tabular-nums; min-width: 1.2rem; text-align: right; }
+.bm-row input { width: 3.6rem; padding: 2px 6px; text-align: right; }
+.bm-actions { padding: 4px 8px; border-top: 1px solid var(--border); text-align: right; }
+.bm-actions button { padding: 1px 10px; font-size: 0.8rem; }
+/* connecteurs entre les tours */
+.bracket-stage:not(:last-child) .bracket-slot::after { content: ""; position: absolute; right: -1rem; top: 50%; width: 1rem; border-top: 2px solid var(--border); }
+.bracket-stage:not(:last-child) .bracket-slot:nth-child(odd)::before { content: ""; position: absolute; right: -1rem; top: 50%; height: 50%; border-right: 2px solid var(--border); }
+.bracket-stage:not(:last-child) .bracket-slot:nth-child(even)::before { content: ""; position: absolute; right: -1rem; top: 0; height: 50%; border-right: 2px solid var(--border); }
+.bracket-stage:not(:first-child) .bracket-match::before { content: ""; position: absolute; left: -1rem; top: 50%; width: 1rem; border-top: 2px solid var(--border); }
+.grid.wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; }
+.span-all { grid-column: 1 / -1; }
+.inline-form.card-sub { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }

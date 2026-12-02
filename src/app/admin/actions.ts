@@ -2,10 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { Prisma, type ScoreType, type SessionStatus } from "@prisma/client";
+import { Prisma, type RoundFormat, type ScoreType, type SessionStatus, type TournamentStatus } from "@prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { parseScore } from "@/lib/ranking";
+import { parsePointsTable, parseScore } from "@/lib/ranking";
+import { parseHttpUrl } from "@/lib/format";
+import {
+  MAX_BRACKET_PLAYERS,
+  MIN_BRACKET_PLAYERS,
+  generateBracket,
+  isPlayed,
+  setMatchResult,
+  type BracketMatch,
+} from "@/lib/bracket";
 
 // ---------------------------------------------------------------------------
 // Utilitaires
@@ -35,7 +44,16 @@ const isUniqueError = (e: unknown) => e instanceof Prisma.PrismaClientKnownReque
 const isFkError = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2003";
 
 const SCORE_TYPES: ScoreType[] = ["HIGHER_WINS", "LOWER_WINS", "RANK"];
-const STATUSES: SessionStatus[] = ["DRAFT", "IN_PROGRESS", "FINISHED"];
+const STATUSES: SessionStatus[] = ["DRAFT", "OPEN", "IN_PROGRESS", "FINISHED"];
+const TOURNAMENT_STATUSES: TournamentStatus[] = ["DRAFT", "ACTIVE", "FINISHED"];
+const FORMATS: RoundFormat[] = ["RANKING", "BRACKET"];
+
+/** Lien externe optionnel : vide → null, invalide → undefined (à signaler). */
+function optUrl(fd: FormData, key: string): string | null | undefined {
+  const raw = str(fd, key);
+  if (!raw) return null;
+  return parseHttpUrl(raw) ?? undefined;
+}
 
 // ---------------------------------------------------------------------------
 // Joueurs
@@ -79,10 +97,13 @@ export async function saveGame(fd: FormData) {
   const path = "/admin/games";
   const id = fd.get("id") ? int(fd, "id") : null;
   const scoreType = str(fd, "scoreType") as ScoreType;
+  const externalUrl = optUrl(fd, "externalUrl");
+  if (externalUrl === undefined) back(path, { erreur: "Lien invalide (http:// ou https:// attendu)." });
   const data = {
     name: str(fd, "name"),
     description: optStr(fd, "description"),
     unit: optStr(fd, "unit"),
+    externalUrl,
     scoreType,
   };
   if (!data.name) back(path, { erreur: "Le nom est obligatoire." });
@@ -111,13 +132,78 @@ export async function deleteGame(fd: FormData) {
 }
 
 // ---------------------------------------------------------------------------
-// Sessions
+// Tournois
 // ---------------------------------------------------------------------------
 
 function parseDate(raw: string) {
   const d = new Date(`${raw}T12:00:00Z`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
+
+export async function saveTournament(fd: FormData) {
+  await requireAdmin();
+  const id = fd.get("id") ? int(fd, "id") : null;
+  const path = id ? `/admin/tournaments/${id}` : "/admin/tournaments";
+  const name = str(fd, "name");
+  const startDate = parseDate(str(fd, "startDate"));
+  const endDate = parseDate(str(fd, "endDate"));
+  if (!name || !startDate || !endDate) back(path, { erreur: "Nom et dates obligatoires." });
+  if (endDate < startDate) back(path, { erreur: "La date de fin précède la date de début." });
+
+  const bestRaw = str(fd, "bestSessionsCount");
+  const best = bestRaw === "" ? null : Number(bestRaw);
+  if (best !== null && (!Number.isInteger(best) || best < 1)) {
+    back(path, { erreur: "Nombre de sessions retenues invalide (entier ≥ 1, ou vide pour toutes)." });
+  }
+
+  const data = { name, description: optStr(fd, "description"), startDate, endDate, bestSessionsCount: best };
+  if (id) {
+    await db.tournament.update({ where: { id }, data });
+    done(path, "Tournoi enregistré.");
+  }
+  const t = await db.tournament.create({ data });
+  done(`/admin/tournaments/${t.id}`, "Tournoi créé. Ajoutez-lui des sessions, puis publiez-le.");
+}
+
+export async function setTournamentStatus(fd: FormData) {
+  await requireAdmin();
+  const id = int(fd, "id");
+  const status = str(fd, "status") as TournamentStatus;
+  if (!TOURNAMENT_STATUSES.includes(status)) throw new Error("Statut invalide");
+  await db.tournament.update({ where: { id }, data: { status } });
+  done(`/admin/tournaments/${id}`, "Statut du tournoi mis à jour.");
+}
+
+export async function deleteTournament(fd: FormData) {
+  await requireAdmin();
+  const id = int(fd, "id");
+  try {
+    await db.tournament.delete({ where: { id } });
+  } catch (e) {
+    if (isFkError(e)) {
+      back(`/admin/tournaments/${id}`, {
+        erreur: "Ce tournoi contient des sessions : supprimez-les ou détachez-les d'abord.",
+      });
+    }
+    throw e;
+  }
+  done("/admin/tournaments", "Tournoi supprimé.");
+}
+
+export async function addTournamentSession(fd: FormData) {
+  await requireAdmin();
+  const tournamentId = int(fd, "tournamentId");
+  const path = `/admin/tournaments/${tournamentId}`;
+  const name = str(fd, "name");
+  const date = parseDate(str(fd, "date"));
+  if (!name || !date) back(path, { erreur: "Nom et date obligatoires." });
+  const session = await db.session.create({ data: { name, date, tournamentId } });
+  done(`/admin/sessions/${session.id}`, "Session créée dans le tournoi. Ajoutez maintenant les jeux.");
+}
+
+// ---------------------------------------------------------------------------
+// Sessions
+// ---------------------------------------------------------------------------
 
 export async function createSession(fd: FormData) {
   await requireAdmin();
@@ -135,7 +221,15 @@ export async function updateSession(fd: FormData) {
   const name = str(fd, "name");
   const date = parseDate(str(fd, "date"));
   if (!name || !date) back(path, { erreur: "Nom et date obligatoires." });
-  await db.session.update({ where: { id }, data: { name, date } });
+  const data: Prisma.SessionUncheckedUpdateInput = { name, date };
+  if (fd.has("tournamentId")) {
+    const raw = str(fd, "tournamentId");
+    data.tournamentId = raw === "" ? null : Number(raw);
+    if (data.tournamentId !== null && !(await db.tournament.findUnique({ where: { id: data.tournamentId } }))) {
+      back(path, { erreur: "Tournoi introuvable." });
+    }
+  }
+  await db.session.update({ where: { id }, data });
   done(path, "Session enregistrée.");
 }
 
@@ -160,7 +254,13 @@ export async function setSessionPlayers(fd: FormData) {
   const sessionId = int(fd, "id");
   const playerIds = fd.getAll("playerIds").map(Number).filter(Number.isInteger);
 
+  // Un tableau est construit à partir des inscrits : si la liste change, il est réinitialisé.
+  const before = new Set((await db.sessionPlayer.findMany({ where: { sessionId } })).map((p) => p.playerId));
+  const changed = before.size !== playerIds.length || playerIds.some((id) => !before.has(id));
+  const hadBrackets = changed && (await db.bracketMatch.count({ where: { round: { sessionId } } })) > 0;
+
   await db.$transaction([
+    ...(changed ? [db.bracketMatch.deleteMany({ where: { round: { sessionId } } })] : []),
     db.result.deleteMany({ where: { round: { sessionId }, playerId: { notIn: playerIds } } }),
     db.sessionPlayer.deleteMany({ where: { sessionId, playerId: { notIn: playerIds } } }),
     db.sessionPlayer.createMany({
@@ -168,7 +268,11 @@ export async function setSessionPlayers(fd: FormData) {
       skipDuplicates: true,
     }),
   ]);
-  done(`/admin/sessions/${sessionId}`, `${playerIds.length} joueur(s) inscrit(s).`);
+  done(
+    `/admin/sessions/${sessionId}`,
+    `${playerIds.length} joueur(s) inscrit(s).` +
+      (hadBrackets ? " Les tableaux existants ont été réinitialisés : générez-les à nouveau." : ""),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -180,29 +284,63 @@ function parseCoefficient(fd: FormData) {
   return c !== null && Number.isFinite(c) && c > 0 ? c : null;
 }
 
+/** Réglages d'une manche communs à la création et à la modification. */
+function parseRoundConfig(fd: FormData, path: string) {
+  const coefficient = parseCoefficient(fd);
+  if (!coefficient) back(path, { erreur: "Coefficient invalide (nombre positif attendu)." });
+
+  const pointsTable = parsePointsTable(str(fd, "pointsTable"));
+  if (pointsTable.some(Number.isNaN)) {
+    back(path, { erreur: "Barème invalide : listez des nombres positifs séparés par des virgules (ex. 10, 7, 5, 3, 1)." });
+  }
+
+  const externalUrl = optUrl(fd, "externalUrl");
+  if (externalUrl === undefined) back(path, { erreur: "Lien invalide (http:// ou https:// attendu)." });
+
+  const format = (str(fd, "format") || "RANKING") as RoundFormat;
+  if (!FORMATS.includes(format)) back(path, { erreur: "Format invalide." });
+
+  return { coefficient, pointsTable, externalUrl, format };
+}
+
 export async function addRound(fd: FormData) {
   await requireAdmin();
   const sessionId = int(fd, "sessionId");
   const path = `/admin/sessions/${sessionId}`;
-  const coefficient = parseCoefficient(fd);
-  if (!coefficient) back(path, { erreur: "Coefficient invalide (nombre positif attendu)." });
+  const config = parseRoundConfig(fd, path);
 
   const last = await db.round.aggregate({ where: { sessionId }, _max: { position: true } });
-  await db.round.create({
-    data: { sessionId, gameId: int(fd, "gameId"), coefficient, position: (last._max.position ?? 0) + 1 },
+  const round = await db.round.create({
+    data: { sessionId, gameId: int(fd, "gameId"), position: (last._max.position ?? 0) + 1, ...config },
   });
-  done(path, "Jeu ajouté à la session.");
+  done(
+    path,
+    config.format === "BRACKET"
+      ? "Jeu ajouté. Générez son tableau dans la section « Saisie des scores »."
+      : "Jeu ajouté à la session.",
+    `manche-${round.id}`,
+  );
 }
 
 export async function updateRound(fd: FormData) {
   await requireAdmin();
   const id = int(fd, "id");
-  const round = await db.round.findUniqueOrThrow({ where: { id } });
+  const round = await db.round.findUniqueOrThrow({
+    where: { id },
+    include: { _count: { select: { results: true, matches: true } } },
+  });
   const path = `/admin/sessions/${round.sessionId}`;
-  const coefficient = parseCoefficient(fd);
-  if (!coefficient) back(path, { erreur: "Coefficient invalide (nombre positif attendu)." });
-  await db.round.update({ where: { id }, data: { coefficient } });
-  done(path, "Coefficient mis à jour.");
+  const config = parseRoundConfig(fd, path);
+
+  if (config.format !== round.format && (round._count.results > 0 || round._count.matches > 0)) {
+    back(
+      path,
+      { erreur: "Impossible de changer le format : ce jeu contient déjà des scores ou un tableau. Retirez-le puis ajoutez-le à nouveau." },
+      "jeux",
+    );
+  }
+  await db.round.update({ where: { id }, data: config });
+  done(path, "Jeu mis à jour.", "jeux");
 }
 
 async function renumber(orderedIds: number[]) {
@@ -278,4 +416,94 @@ export async function saveResults(fd: FormData) {
     ),
   ]);
   done(path, `Scores enregistrés (${upserts.length}).`, anchor);
+}
+
+// ---------------------------------------------------------------------------
+// Tableaux à élimination directe
+// ---------------------------------------------------------------------------
+
+/** Remplace tout le tableau d'une manche (atomique). */
+async function saveBracket(roundId: number, matches: BracketMatch[]) {
+  await db.$transaction([
+    db.bracketMatch.deleteMany({ where: { roundId } }),
+    db.bracketMatch.createMany({
+      data: matches.map((m) => ({
+        roundId,
+        stage: m.stage,
+        index: m.index,
+        playerAId: m.playerAId,
+        playerBId: m.playerBId,
+        scoreA: m.scoreA,
+        scoreB: m.scoreB,
+        winnerId: m.winnerId,
+      })),
+    }),
+  ]);
+}
+
+export async function createBracket(fd: FormData) {
+  await requireAdmin();
+  const roundId = int(fd, "roundId");
+  const round = await db.round.findUniqueOrThrow({
+    where: { id: roundId },
+    include: {
+      matches: true,
+      session: { include: { players: { orderBy: { registeredAt: "asc" } } } },
+    },
+  });
+  const path = `/admin/sessions/${round.sessionId}`;
+  const anchor = `manche-${roundId}`;
+
+  if (round.format !== "BRACKET") back(path, { erreur: "Ce jeu n'est pas un tableau à élimination directe." }, anchor);
+  if (round.session.status === "FINISHED") back(path, { erreur: "La session est terminée : rouvrez-la d'abord." }, anchor);
+  if (round.matches.some(isPlayed) && str(fd, "confirm") !== "yes") {
+    back(path, { erreur: "Des matchs sont déjà joués : cochez la confirmation pour effacer le tableau." }, anchor);
+  }
+
+  const ids = round.session.players.map((p) => p.playerId);
+  if (ids.length < MIN_BRACKET_PLAYERS || ids.length > MAX_BRACKET_PLAYERS) {
+    back(path, { erreur: `Un tableau demande entre ${MIN_BRACKET_PLAYERS} et ${MAX_BRACKET_PLAYERS} joueurs inscrits.` }, anchor);
+  }
+
+  // « registration » : ordre d'inscription = ordre des têtes de série ; sinon tirage au sort.
+  if (str(fd, "seeding") !== "registration") {
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+  }
+  await saveBracket(roundId, generateBracket(ids));
+  done(path, "Tableau généré.", anchor);
+}
+
+export async function deleteBracket(fd: FormData) {
+  await requireAdmin();
+  const roundId = int(fd, "roundId");
+  const round = await db.round.findUniqueOrThrow({ where: { id: roundId } });
+  await db.bracketMatch.deleteMany({ where: { roundId } });
+  done(`/admin/sessions/${round.sessionId}`, "Tableau supprimé.", `manche-${roundId}`);
+}
+
+/** Score d'un match ; les deux champs vides effacent le résultat. */
+export async function saveMatch(fd: FormData) {
+  await requireAdmin();
+  const roundId = int(fd, "roundId");
+  const round = await db.round.findUniqueOrThrow({ where: { id: roundId }, include: { matches: true } });
+  const path = `/admin/sessions/${round.sessionId}`;
+  const anchor = `manche-${roundId}`;
+
+  const scoreA = parseScore(str(fd, "scoreA"));
+  const scoreB = parseScore(str(fd, "scoreB"));
+  if ((scoreA !== null && Number.isNaN(scoreA)) || (scoreB !== null && Number.isNaN(scoreB))) {
+    back(path, { erreur: "Score invalide." }, anchor);
+  }
+
+  let updated: BracketMatch[];
+  try {
+    updated = setMatchResult(round.matches, int(fd, "stage"), int(fd, "index"), scoreA, scoreB);
+  } catch (e) {
+    back(path, { erreur: e instanceof Error ? e.message : "Score refusé." }, anchor);
+  }
+  await saveBracket(roundId, updated);
+  done(path, "Score enregistré.", anchor);
 }

@@ -1,28 +1,39 @@
 import { redirect } from "next/navigation";
-import { getAdmin, gitlabEnabled, passwordEnabled } from "@/lib/auth";
+import { getUser, gitlabEnabled, passwordEnabled, safeNext } from "@/lib/auth";
 import { passwordLogin } from "./actions";
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
-  if (await getAdmin()) redirect("/admin");
-  const { erreur } = await searchParams;
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ erreur?: string; next?: string }>;
+}) {
+  const { erreur, next: rawNext } = await searchParams;
+  const next = safeNext(rawNext);
+  const user = await getUser();
+  if (user) redirect(next ?? (user.isAdmin ? "/admin" : "/"));
   const gitlab = gitlabEnabled();
   const password = passwordEnabled();
+  const gitlabHref = `/api/auth/gitlab/login${next ? `?next=${encodeURIComponent(next)}` : ""}`;
 
   return (
     <div className="narrow">
-      <h1>Connexion administrateur</h1>
-      <p className="muted">Les classements sont publics ; la connexion sert uniquement à gérer les tournois.</p>
+      <h1>Connexion</h1>
+      <p className="muted">
+        Connectez-vous avec votre compte entreprise pour vous inscrire aux sessions des tournois. Les
+        classements restent consultables sans connexion.
+      </p>
       {erreur && <p className="alert">{erreur}</p>}
 
       {gitlab && (
-        <a className="button primary block" href="/api/auth/gitlab/login">
+        <a className="button primary block" href={gitlabHref}>
           Se connecter avec GitLab
         </a>
       )}
 
       {password && (
         <form action={passwordLogin} className="card stack">
-          {gitlab && <p className="muted small">ou avec le mot de passe administrateur</p>}
+          <p className="muted small">{gitlab ? "ou " : ""}accès administrateur par mot de passe</p>
+          {next && <input type="hidden" name="next" value={next} />}
           <label>
             Mot de passe
             <input type="password" name="password" required autoFocus={!gitlab} />

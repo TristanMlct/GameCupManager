@@ -17,17 +17,49 @@ enum ScoreType {
 
 enum SessionStatus {
   DRAFT /// en préparation, invisible du public
+  OPEN /// visible, inscriptions ouvertes aux joueurs
   IN_PROGRESS /// en cours, classement visible en direct
   FINISHED /// terminée, compte pour le classement général
 }
 
+enum TournamentStatus {
+  DRAFT /// en préparation, invisible du public
+  ACTIVE /// publié : visible, ses sessions sont accessibles
+  FINISHED /// clôturé : classement final
+}
+
+/// Façon de jouer un jeu dans une session
+enum RoundFormat {
+  RANKING /// scores ou places saisis, classement déduit
+  BRACKET /// tableau à élimination directe, classement déduit du tableau
+}
+
 model Player {
-  id        Int             @id @default(autoincrement())
-  name      String          @unique
-  team      String?
-  createdAt DateTime        @default(now())
-  sessions  SessionPlayer[]
-  results   Result[]
+  id             Int             @id @default(autoincrement())
+  name           String          @unique
+  team           String?
+  /// Compte GitLab lié (créé à la première connexion), null pour un joueur saisi à la main
+  gitlabUsername String?         @unique
+  createdAt      DateTime        @default(now())
+  sessions       SessionPlayer[]
+  results        Result[]
+  matchesAsA     BracketMatch[]  @relation("MatchPlayerA")
+  matchesAsB     BracketMatch[]  @relation("MatchPlayerB")
+  matchesWon     BracketMatch[]  @relation("MatchWinner")
+}
+
+/// Un tournoi regroupe plusieurs sessions (ex. sur plusieurs jours) avec son propre classement
+model Tournament {
+  id                Int              @id @default(autoincrement())
+  name              String
+  description       String?
+  startDate         DateTime
+  endDate           DateTime
+  status            TournamentStatus @default(DRAFT)
+  /// Nombre de meilleures sessions retenues ; null = toutes
+  bestSessionsCount Int?
+  createdAt         DateTime         @default(now())
+  sessions          Session[]
 }
 
 model Game {
@@ -36,39 +68,53 @@ model Game {
   description String?
   scoreType   ScoreType
   unit        String?
+  /// Plateforme externe où se joue le jeu (valeur par défaut des manches)
+  externalUrl String?
   createdAt   DateTime  @default(now())
   rounds      Round[]
 }
 
 model Session {
-  id        Int             @id @default(autoincrement())
-  name      String
-  date      DateTime
-  status    SessionStatus   @default(DRAFT)
-  createdAt DateTime        @default(now())
-  players   SessionPlayer[]
-  rounds    Round[]
+  id           Int             @id @default(autoincrement())
+  name         String
+  date         DateTime
+  status       SessionStatus   @default(DRAFT)
+  createdAt    DateTime        @default(now())
+  /// null = session libre (classement général historique)
+  tournament   Tournament?     @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  tournamentId Int?
+  players      SessionPlayer[]
+  rounds       Round[]
+
+  @@index([tournamentId])
 }
 
 model SessionPlayer {
-  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  sessionId Int
-  player    Player  @relation(fields: [playerId], references: [id], onDelete: Restrict)
-  playerId  Int
+  session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId    Int
+  player       Player   @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  playerId     Int
+  registeredAt DateTime @default(now())
 
   @@id([sessionId, playerId])
 }
 
 /// Une manche = un jeu joué dans une session
 model Round {
-  id          Int      @id @default(autoincrement())
-  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  id          Int            @id @default(autoincrement())
+  session     Session        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   sessionId   Int
-  game        Game     @relation(fields: [gameId], references: [id], onDelete: Restrict)
+  game        Game           @relation(fields: [gameId], references: [id], onDelete: Restrict)
   gameId      Int
   position    Int
-  coefficient Float    @default(1)
+  coefficient Float          @default(1)
+  format      RoundFormat    @default(RANKING)
+  /// Points par place (1er, 2e…). Vide = nombre de joueurs classés − rang + 1
+  pointsTable Float[]        @default([])
+  /// Lien vers la plateforme externe (salle, partie, tableau…) ; à défaut, celui du jeu
+  externalUrl String?
   results     Result[]
+  matches     BracketMatch[]
 
   @@index([sessionId])
 }
@@ -81,4 +127,25 @@ model Result {
   value    Float
 
   @@id([roundId, playerId])
+}
+
+/// Un match du tableau à élimination directe d'une manche.
+/// stage 1 = premier tour, le dernier stage est la finale ; index = position dans le tour.
+/// Le gagnant du match (stage, index) alimente le match (stage + 1, index / 2).
+model BracketMatch {
+  id        Int     @id @default(autoincrement())
+  round     Round   @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  roundId   Int
+  stage     Int
+  index     Int
+  playerA   Player? @relation("MatchPlayerA", fields: [playerAId], references: [id], onDelete: Restrict)
+  playerAId Int?
+  playerB   Player? @relation("MatchPlayerB", fields: [playerBId], references: [id], onDelete: Restrict)
+  playerBId Int?
+  scoreA    Float?
+  scoreB    Float?
+  winner    Player? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: Restrict)
+  winnerId  Int?
+
+  @@unique([roundId, stage, index])
 }

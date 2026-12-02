@@ -6,15 +6,53 @@ plusieurs jeux par session, classement par session et classement général.
 Les jeux se déroulent **en dehors** de la plateforme (babyfoot, quiz, kart…) : un administrateur
 saisit les scores, la plateforme calcule et affiche les classements.
 
-## Fonctionnalités (V1)
+## Fonctionnalités
 
-- **Public** (sans connexion) : classement général, liste des sessions, classement détaillé
-  d'une session, **écran live** à projeter (rafraîchi toutes les 10 s).
-- **Administration** (connexion GitLab ou mot de passe) :
-  - catalogue de jeux réutilisables, avec leur type de score ;
-  - gestion des joueurs (nom, équipe/service) ;
-  - sessions : inscriptions, jeux (ordre, coefficient), saisie des scores, statut
-    *Brouillon → En cours → Terminée*.
+- **Public** (sans connexion) : tournois, sessions, classements, détail des jeux (tableaux
+  compris), **écran live** à projeter (rafraîchi toutes les 10 s).
+- **Joueurs** (connexion avec le compte GitLab de l'entreprise, sans droit particulier) :
+  inscription et désinscription en libre-service aux sessions ouvertes, session par session
+  ou « toutes les sessions » d'un tournoi. Le compte devient un joueur à la première connexion.
+- **Administration** (comptes de `ADMIN_USERNAMES`, ou mot de passe) :
+  - **tournois** : plusieurs sessions (ex. une par jour entre Noël et le Nouvel An), statut
+    *Brouillon → Publié → Terminé*, classement propre au tournoi ;
+  - **sessions** : statut *Brouillon → Inscriptions ouvertes → En cours → Terminée*,
+    inscrits, jeux, saisie des scores ;
+  - **configuration de chaque jeu dans une session** : format (classement ou tableau),
+    coefficient, barème de points par place, lien optionnel vers la plateforme externe ;
+  - catalogue de jeux réutilisables (type de score, unité, lien de plateforme par défaut) ;
+  - joueurs sans compte GitLab (saisis à la main).
+
+## Tournois
+
+Un tournoi regroupe des sessions. Cycle conseillé :
+
+1. *Admin → Tournois* : créer le tournoi, ajouter ses sessions (une par jour), puis ajouter à chaque
+   session ses jeux. Tout reste invisible tant que le tournoi est en **brouillon**.
+2. **Publier** le tournoi, puis passer chaque session en **Inscriptions ouvertes** : les
+   collègues se connectent et s'inscrivent (la session ne propose plus de désinscription libre
+   une fois démarrée).
+3. Le jour J : **Démarrer** la session, saisir les scores / jouer le tableau, **Terminer**.
+4. Le classement du tournoi se met à jour à chaque session terminée ; **Clôturer** le tournoi à la fin.
+
+Classement du tournoi : chaque session terminée rapporte des points selon la place finale
+(25, 18, 15…), on additionne **toutes** les sessions, ou les N meilleures si le tournoi définit
+« sessions retenues ». Les sessions créées sans tournoi gardent l'ancien classement général.
+
+### Configuration d'un jeu dans une session
+
+| Réglage | Effet |
+|---|---|
+| **Format : classement** | on saisit un score (ou une place) par joueur, le type de score vient du catalogue |
+| **Format : tableau à élimination directe** | tirage au sort ou ordre d'inscription, puis un score par match ; le vainqueur avance seul. Si le nombre de joueurs n'est pas une puissance de 2, les meilleures têtes de série passent le 1er tour |
+| **Coefficient** | multiplie les points du jeu |
+| **Barème par place** | ex. `10, 7, 5, 3, 1` : points du 1er, 2e… ; au-delà : 0. Vide = joueurs classés − rang + 1 |
+| **Lien plateforme** | bouton « Ouvrir sur … » côté public ; à défaut, le lien du jeu dans le catalogue |
+
+Classement d'un tableau : vainqueur 1er, finaliste 2e, perdants des demi-finales ex æquo 3es,
+des quarts 5es… Tant que le tableau n'est pas terminé, un joueur encore en lice est classé comme
+s'il perdait son match en cours (place assurée) : le classement est provisoire.
+Si les inscrits d'une session changent, ses tableaux sont réinitialisés.
 
 ## Règles de classement
 
@@ -22,7 +60,8 @@ saisit les scores, la plateforme calcule et affiche les classements.
 |---|---|
 | **Jeu (manche)** | Les scores sont triés selon le type du jeu : *le plus grand gagne*, *le plus petit gagne* (temps…) ou *place saisie directement*. Points = nombre de joueurs classés − rang + 1 (1er sur 10 → 10 pts, 10e → 1 pt), × coefficient du jeu. Un joueur sans score marque 0. |
 | **Session** | Somme des points des jeux. La place finale rapporte des points au général : **25, 18, 15, 12, 10, 8, 6, 4, 2, 1**, puis 1 point de participation. |
-| **Général** | Somme des **3 meilleures sessions terminées** de chaque joueur. |
+| **Général** (sessions hors tournoi) | Somme des **3 meilleures sessions terminées** de chaque joueur. |
+| **Tournoi** | Même principe, avec toutes les sessions du tournoi (ou les N meilleures, réglable par tournoi). |
 
 - **Ex æquo** : même rang et mêmes points ; le rang suivant est sauté (1, 1, 3).
 - **Départage au général** : meilleure session, puis 2e meilleure, etc., puis nombre de sessions jouées.
@@ -61,9 +100,10 @@ npm run dev
 
 Commandes utiles : `npm test`, `npm run typecheck`, `npm run build`.
 
-## Connexion administrateur
+## Connexion
 
-Les classements sont publics. L'administration demande une connexion, au choix :
+Les classements sont publics. Se connecter permet de s'inscrire aux sessions ; l'administration
+est réservée à certains comptes.
 
 ### Via le GitLab interne (recommandé)
 
@@ -72,11 +112,14 @@ Les classements sont publics. L'administration demande une connexion, au choix :
    - **Redirect URI** : `https://<url-de-l-app>/api/auth/gitlab/callback`
    - **Confidential** : oui · **Scope** : `read_user`
 2. Renseigner `GITLAB_URL`, `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`, `APP_URL`.
-3. Lister les administrateurs dans `ADMIN_USERNAMES` (noms d'utilisateur GitLab, séparés par des virgules).
+3. Tout compte GitLab peut se connecter et s'inscrire. Lister les **administrateurs** dans
+   `ADMIN_USERNAMES` (noms d'utilisateur GitLab, séparés par des virgules) ; ce droit est relu à
+   chaque requête (retirer un nom le révoque aussitôt).
 
 ### Par mot de passe
 
-Définir `ADMIN_PASSWORD`. Pratique en développement ou comme accès de secours ;
+Définir `ADMIN_PASSWORD` (accès administrateur, sans joueur associé : il ne peut pas s'inscrire).
+Pratique en développement ou comme accès de secours ;
 laisser vide en production si GitLab est configuré.
 
 ## Image Docker
@@ -182,14 +225,16 @@ Sauvegarde : avec le PostgreSQL intégré, prévoir un `pg_dump` régulier, par 
 ## Structure
 
 ```
-prisma/schema.prisma        Modèle : Player, Game, Session, SessionPlayer, Round, Result
+prisma/schema.prisma        Modèle : Player, Tournament, Game, Session, SessionPlayer, Round, Result, BracketMatch
 prisma/seed.ts              Données de démonstration
 helm/gamecupmanager/        Chart Helm
 docker-entrypoint.sh        Commandes de l'image : start, migrate, seed
 src/lib/ranking.ts          Calcul des classements (fonctions pures)
+src/lib/bracket.ts          Tableaux à élimination directe (fonctions pures, testées)
 src/lib/standings.ts        Chargement depuis la base + calcul
 src/lib/auth.ts             Sessions admin (cookie signé), OAuth GitLab
-src/app/                    Pages publiques (/, /sessions, /sessions/[id], /sessions/[id]/live)
+src/app/                    Pages publiques (/, /tournois, /tournois/[id], /sessions/[id], /sessions/[id]/live)
+src/app/tournois/actions.ts Inscriptions en libre-service
 src/app/admin/              Administration + actions serveur (actions.ts)
 ```
 
@@ -199,7 +244,8 @@ src/app/admin/              Administration + actions serveur (actions.ts)
 - Fiche joueur : historique, statistiques, meilleur jeu
 - Import CSV des joueurs ou synchronisation depuis un groupe GitLab
 - Administrateurs désignés par groupe GitLab plutôt que par liste
-- Duels / tableaux à élimination directe, épreuves par équipes
+- Autres formats de tableau (double élimination, poules / round-robin, match pour la 3e place), épreuves par équipes
+- Notifications (rappel de session, ouverture des inscriptions)
 - Badges et records par jeu
 
 ## Note sécurité

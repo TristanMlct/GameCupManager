@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
-import { fmtDate } from "@/lib/format";
-import { StatusBadge } from "@/components/StatusBadge";
+import { fmtDate, fmtDateRange } from "@/lib/format";
+import { StatusBadge, TournamentStatusBadge } from "@/components/StatusBadge";
 
 export default async function AdminHome() {
   const admin = await requireAdmin();
-  const [players, games, sessions] = await Promise.all([
+  const [players, games, tournaments, sessions] = await Promise.all([
     db.player.count(),
     db.game.count(),
+    db.tournament.findMany({ where: { status: { not: "FINISHED" } }, orderBy: { startDate: "asc" } }),
     db.session.findMany({ where: { status: { not: "FINISHED" } }, orderBy: { date: "asc" } }),
   ]);
 
@@ -22,10 +23,27 @@ export default async function AdminHome() {
         <Link href="/admin/games" className="card card-link stat">
           <span className="stat-value">{games}</span> jeux au catalogue
         </Link>
+        <Link href="/admin/tournaments" className="card card-link stat">
+          <span className="stat-value">{tournaments.length}</span> tournois à venir ou en cours
+        </Link>
         <Link href="/admin/sessions" className="card card-link stat">
           <span className="stat-value">{sessions.length}</span> sessions à venir ou en cours
         </Link>
       </div>
+
+      {tournaments.length > 0 && (
+        <>
+          <h2>Tournois</h2>
+          <ul className="list">
+            {tournaments.map((t) => (
+              <li key={t.id}>
+                <Link href={`/admin/tournaments/${t.id}`}>{t.name}</Link> <TournamentStatusBadge status={t.status} />{" "}
+                <span className="muted">{fmtDateRange(t.startDate, t.endDate)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       <h2>Sessions à venir ou en cours</h2>
       {sessions.length === 0 ? (

@@ -11,6 +11,10 @@ export default async function PlayersPage({ searchParams }: { searchParams: Flas
   return (
     <>
       <h1>Joueurs</h1>
+      <p className="muted">
+        Les comptes GitLab deviennent des joueurs à leur première connexion et s&apos;inscrivent eux-mêmes aux
+        sessions. Créez ici les joueurs sans compte.
+      </p>
       <Flash {...await searchParams} />
 
       <form action={savePlayer} className="card inline-form">
@@ -33,6 +37,7 @@ export default async function PlayersPage({ searchParams }: { searchParams: Flas
             <tr>
               <th>Nom</th>
               <th>Équipe</th>
+              <th>Compte</th>
               <th className="num">Sessions</th>
               <th></th>
             </tr>
@@ -47,6 +52,7 @@ export default async function PlayersPage({ searchParams }: { searchParams: Flas
                     <input name="team" defaultValue={p.team ?? ""} aria-label="Équipe" placeholder="—" />
                   </form>
                 </td>
+                <td className="muted small">{p.gitlabUsername ? `GitLab : ${p.gitlabUsername}` : "—"}</td>
                 <td className="num">{p._count.sessions}</td>
                 <td className="actions">
                   <button type="submit" form={`p-${p.id}`}>

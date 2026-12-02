@@ -1,5 +1,6 @@
 import type { getSessionView } from "@/lib/standings";
-import { fmtNumber, fmtScore, medal } from "@/lib/format";
+import { describeScoring, fmtNumber, fmtScore, linkHost, medal } from "@/lib/format";
+import { Bracket } from "./Bracket";
 
 type View = NonNullable<Awaited<ReturnType<typeof getSessionView>>>;
 
@@ -59,18 +60,40 @@ export function SessionStandingsTable({ view, big = false }: { view: View; big?:
   );
 }
 
-/** Détail d'une manche : scores bruts, rang et points. */
-export function RoundDetail({ round, players }: { round: View["rounds"][number]; players: View["players"] }) {
+/** Lien vers la plateforme externe du jeu. */
+export function ExternalLink({ url }: { url: string | null }) {
+  if (!url) return null;
   return (
-    <div className="card">
+    <a className="ext-link" href={url} target="_blank" rel="noopener noreferrer">
+      Ouvrir sur {linkHost(url)} ↗
+    </a>
+  );
+}
+
+/** Détail d'une manche : tableau éventuel, scores bruts, rang et points. */
+export function RoundDetail({ round, players }: { round: View["rounds"][number]; players: View["players"] }) {
+  const bracket = round.format === "BRACKET";
+  return (
+    <div className={`card ${bracket ? "span-all" : ""}`} id={`manche-${round.id}`}>
       <div className="row-between">
         <h3>
           {round.position}. {round.game.name}
         </h3>
         {round.coefficient !== 1 && <span className="badge">×{fmtNumber(round.coefficient)}</span>}
       </div>
+      {round.game.description && <p className="muted small">{round.game.description}</p>}
+      <p className="small">
+        <ExternalLink url={round.link} />
+      </p>
+      {round.pointsTable.length > 0 && <p className="muted small">{describeScoring(round.pointsTable)}</p>}
+
+      {bracket && round.matches.length > 0 && (
+        <Bracket matches={round.matches} players={players} />
+      )}
+      {bracket && round.matches.length === 0 && <p className="muted small">Le tableau n&apos;a pas encore été tiré.</p>}
+
       {round.ranked.length === 0 ? (
-        <p className="muted small">Pas encore de score.</p>
+        !bracket && <p className="muted small">Pas encore de score.</p>
       ) : (
         <table className="compact">
           <tbody>
@@ -79,13 +102,16 @@ export function RoundDetail({ round, players }: { round: View["rounds"][number];
                 <td className="num">{r.rank}</td>
                 <td>{players.get(r.playerId)?.name}</td>
                 <td className="num">
-                  {round.game.scoreType === "RANK" ? `${r.value}e` : fmtScore(r.value, round.game.unit)}
+                  {bracket ? "" : round.scoreType === "RANK" ? `${r.value}e` : fmtScore(r.value, round.game.unit)}
                 </td>
                 <td className="num muted">{fmtNumber(r.points * round.coefficient)} pts</td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {bracket && round.ranked.length > 0 && round.matches.some((m) => m.winnerId === null && m.playerAId && m.playerBId) && (
+        <p className="muted small">Classement provisoire : il évolue au fil des matchs.</p>
       )}
     </div>
   );

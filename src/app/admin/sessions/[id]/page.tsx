@@ -2,15 +2,27 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSessionView } from "@/lib/standings";
-import { SCORE_TYPE_LABELS, fmtInput, fmtNumber, toDateInput } from "@/lib/format";
+import {
+  FORMAT_LABELS,
+  SCORE_TYPE_LABELS,
+  describeScoring,
+  fmtInput,
+  fmtNumber,
+  toDateInput,
+} from "@/lib/format";
+import { MAX_BRACKET_PLAYERS, MIN_BRACKET_PLAYERS, isPlayed } from "@/lib/bracket";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Flash, type FlashParams } from "@/components/Flash";
-import { SessionStandingsTable } from "@/components/SessionStandings";
+import { Bracket } from "@/components/Bracket";
+import { ExternalLink, SessionStandingsTable } from "@/components/SessionStandings";
 import {
   addRound,
+  createBracket,
+  deleteBracket,
   deleteRound,
   deleteSession,
   moveRound,
+  saveMatch,
   saveResults,
   setSessionPlayers,
   setSessionStatus,
@@ -18,11 +30,65 @@ import {
   updateSession,
 } from "../../actions";
 
-const NEXT_STATUS = {
-  DRAFT: { status: "IN_PROGRESS", label: "▶ Démarrer la session (la rendre publique)" },
-  IN_PROGRESS: { status: "FINISHED", label: "🏁 Terminer la session (compte au général)" },
-  FINISHED: { status: "IN_PROGRESS", label: "↩ Rouvrir la session" },
+/** Transitions de statut proposées ; la première est l'action principale. */
+const TRANSITIONS = {
+  DRAFT: [
+    { status: "OPEN", label: "📣 Ouvrir les inscriptions (rendre visible)" },
+    { status: "IN_PROGRESS", label: "▶ Démarrer directement" },
+  ],
+  OPEN: [
+    { status: "IN_PROGRESS", label: "▶ Démarrer la session (clôt les inscriptions)" },
+    { status: "DRAFT", label: "Repasser en brouillon" },
+  ],
+  IN_PROGRESS: [{ status: "FINISHED", label: "🏁 Terminer la session (compte au classement)" }],
+  FINISHED: [{ status: "IN_PROGRESS", label: "↩ Rouvrir la session" }],
 } as const;
+
+type RoundConfig = {
+  coefficient: number;
+  format: keyof typeof FORMAT_LABELS;
+  pointsTable: number[];
+  externalUrl: string | null;
+};
+
+/** Réglages d'un jeu dans une session : identiques à la création et à la modification. */
+function RoundFields({ round, gameLink }: { round?: RoundConfig; gameLink?: string | null }) {
+  return (
+    <>
+      <label>
+        Format
+        <select name="format" defaultValue={round?.format ?? "RANKING"}>
+          {Object.entries(FORMAT_LABELS).map(([k, label]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Coefficient
+        <input name="coefficient" defaultValue={round ? fmtInput(round.coefficient) : "1"} size={4} className="coef" />
+      </label>
+      <label className="grow">
+        Barème par place <span className="muted">(optionnel)</span>
+        <input
+          name="pointsTable"
+          defaultValue={round?.pointsTable.join(", ") ?? ""}
+          placeholder="ex. 10, 7, 5, 3, 1 — vide : joueurs classés − rang + 1"
+        />
+      </label>
+      <label className="grow">
+        Lien plateforme <span className="muted">(optionnel)</span>
+        <input
+          name="externalUrl"
+          type="url"
+          defaultValue={round?.externalUrl ?? ""}
+          placeholder={gameLink ?? "https://… (salle, partie, tableau externe)"}
+        />
+      </label>
+    </>
+  );
+}
 
 const PLACEHOLDER = { HIGHER_WINS: "score", LOWER_WINS: "ex. 1:23,4", RANK: "place" } as const;
 
@@ -43,7 +109,8 @@ export default async function AdminSessionPage({
   ]);
   const registered = new Set(session.players.map((p) => p.playerId));
   const registeredPlayers = allPlayers.filter((p) => registered.has(p.id));
-  const next = NEXT_STATUS[session.status];
+  const transitions = TRANSITIONS[session.status];
+  const tournaments = await db.tournament.findMany({ orderBy: { startDate: "desc" } });
 
   return (
     <>
@@ -62,15 +129,23 @@ export default async function AdminSessionPage({
               </Link>
             </>
           )}
-          <form action={setSessionStatus}>
-            <input type="hidden" name="id" value={session.id} />
-            <input type="hidden" name="status" value={next.status} />
-            <button type="submit" className="primary">
-              {next.label}
-            </button>
-          </form>
+          {transitions.map((t, i) => (
+            <form key={t.status} action={setSessionStatus}>
+              <input type="hidden" name="id" value={session.id} />
+              <input type="hidden" name="status" value={t.status} />
+              <button type="submit" className={i === 0 ? "primary" : ""}>
+                {t.label}
+              </button>
+            </form>
+          ))}
         </div>
       </div>
+      {session.tournament && (
+        <p className="muted small">
+          Tournoi : <Link href={`/admin/tournaments/${session.tournament.id}`}>{session.tournament.name}</Link>
+          {session.tournament.status === "DRAFT" && " (brouillon : la session reste invisible tant que le tournoi n'est pas publié)"}
+        </p>
+      )}
       <Flash {...await searchParams} />
 
       {/* ---------------- Informations ---------------- */}
@@ -85,6 +160,17 @@ export default async function AdminSessionPage({
           <label>
             Date
             <input type="date" name="date" defaultValue={toDateInput(session.date)} required />
+          </label>
+          <label>
+            Tournoi
+            <select name="tournamentId" defaultValue={session.tournamentId ?? ""}>
+              <option value="">Aucun (session libre)</option>
+              {tournaments.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
           </label>
           <button type="submit">Enregistrer</button>
         </form>
@@ -124,65 +210,53 @@ export default async function AdminSessionPage({
       {/* ---------------- Jeux ---------------- */}
       <section className="card" id="jeux">
         <h2>Jeux de la session ({view.rounds.length})</h2>
-        {view.rounds.length > 0 && (
-          <table>
-            <thead>
-              <tr>
-                <th className="num">#</th>
-                <th>Jeu</th>
-                <th>Type</th>
-                <th>Coefficient</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.rounds.map((r, i) => (
-                <tr key={r.id}>
-                  <td className="num">{r.position}</td>
-                  <td>
-                    <a href={`#manche-${r.id}`}>{r.game.name}</a>
-                  </td>
-                  <td className="muted small">{SCORE_TYPE_LABELS[r.game.scoreType]}</td>
-                  <td>
-                    <form action={updateRound} className="row nowrap">
-                      <input type="hidden" name="id" value={r.id} />
-                      <input name="coefficient" defaultValue={fmtInput(r.coefficient)} className="coef" aria-label="Coefficient" />
-                      <button type="submit">OK</button>
-                    </form>
-                  </td>
-                  <td className="actions">
-                    <form action={moveRound}>
-                      <input type="hidden" name="id" value={r.id} />
-                      <input type="hidden" name="dir" value="up" />
-                      <button type="submit" disabled={i === 0} aria-label="Monter">
-                        ↑
-                      </button>
-                    </form>
-                    <form action={moveRound}>
-                      <input type="hidden" name="id" value={r.id} />
-                      <input type="hidden" name="dir" value="down" />
-                      <button type="submit" disabled={i === view.rounds.length - 1} aria-label="Descendre">
-                        ↓
-                      </button>
-                    </form>
-                    <form action={deleteRound}>
-                      <input type="hidden" name="id" value={r.id} />
-                      <button type="submit" className="danger">
-                        Retirer
-                      </button>
-                    </form>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        {view.rounds.map((r, i) => (
+          <details key={r.id} className="round-config" id={`jeu-${r.id}`}>
+            <summary>
+              <strong>
+                {r.position}. {r.game.name}
+              </strong>
+              <span className="badge">{r.format === "BRACKET" ? "Tableau" : "Classement"}</span>
+              {r.coefficient !== 1 && <span className="badge">×{fmtNumber(r.coefficient)}</span>}
+              <span className="muted small grow">{describeScoring(r.pointsTable)}</span>
+              <ExternalLink url={r.link} />
+              <span className="small">⚙ Configurer</span>
+            </summary>
+            <form action={updateRound} className="inline-form">
+              <input type="hidden" name="id" value={r.id} />
+              <RoundFields round={r} gameLink={r.game.externalUrl} />
+              <button type="submit">Enregistrer</button>
+            </form>
+            <div className="actions" style={{ justifyContent: "flex-start", marginTop: "0.6rem" }}>
+              <form action={moveRound}>
+                <input type="hidden" name="id" value={r.id} />
+                <input type="hidden" name="dir" value="up" />
+                <button type="submit" disabled={i === 0} aria-label="Monter">
+                  ↑
+                </button>
+              </form>
+              <form action={moveRound}>
+                <input type="hidden" name="id" value={r.id} />
+                <input type="hidden" name="dir" value="down" />
+                <button type="submit" disabled={i === view.rounds.length - 1} aria-label="Descendre">
+                  ↓
+                </button>
+              </form>
+              <form action={deleteRound}>
+                <input type="hidden" name="id" value={r.id} />
+                <button type="submit" className="danger">
+                  Retirer de la session
+                </button>
+              </form>
+            </div>
+          </details>
+        ))}
         {games.length === 0 ? (
           <p className="muted">
             Le catalogue est vide. <Link href="/admin/games">Créer des jeux</Link>
           </p>
         ) : (
-          <form action={addRound} className="inline-form">
+          <form action={addRound} className="inline-form card-sub">
             <input type="hidden" name="sessionId" value={session.id} />
             <label className="grow">
               Ajouter un jeu
@@ -194,17 +268,16 @@ export default async function AdminSessionPage({
                 ))}
               </select>
             </label>
-            <label>
-              Coefficient
-              <input name="coefficient" defaultValue="1" size={4} />
-            </label>
-            <button type="submit">Ajouter</button>
+            <RoundFields />
+            <button type="submit" className="primary">
+              Ajouter
+            </button>
           </form>
         )}
       </section>
 
       {/* ---------------- Scores ---------------- */}
-      <h2>Saisie des scores</h2>
+      <h2>Saisie des scores et tableaux</h2>
       {registeredPlayers.length === 0 || view.rounds.length === 0 ? (
         <p className="empty">Inscrivez des joueurs et ajoutez des jeux pour saisir les scores.</p>
       ) : (
@@ -215,6 +288,68 @@ export default async function AdminSessionPage({
           </p>
           <div className="grid">
             {view.rounds.map((r) => {
+              if (r.format === "BRACKET") {
+                const started = r.matches.some(isPlayed);
+                const n = registeredPlayers.length;
+                const canGenerate = n >= MIN_BRACKET_PLAYERS && n <= MAX_BRACKET_PLAYERS;
+                const generate = (label: string, confirm: boolean) => (
+                  <form action={createBracket} className="inline-form">
+                    <input type="hidden" name="roundId" value={r.id} />
+                    <label>
+                      Têtes de série
+                      <select name="seeding" defaultValue="random">
+                        <option value="random">Tirage au sort</option>
+                        <option value="registration">Ordre d&apos;inscription</option>
+                      </select>
+                    </label>
+                    {confirm && (
+                      <label className="checkbox">
+                        <input type="checkbox" name="confirm" value="yes" /> Confirmer l&apos;effacement des scores
+                      </label>
+                    )}
+                    <button type="submit" className={r.matches.length ? "danger" : "primary"} disabled={!canGenerate}>
+                      {label}
+                    </button>
+                  </form>
+                );
+                return (
+                  <div key={r.id} className="card span-all" id={`manche-${r.id}`}>
+                    <h3>
+                      {r.position}. {r.game.name}
+                      <span className="badge">Tableau</span>
+                      {r.coefficient !== 1 && <span className="badge">×{fmtNumber(r.coefficient)}</span>}
+                    </h3>
+                    <p className="muted small">
+                      Saisissez le score des deux joueurs : le plus grand gagne et avance automatiquement (deux champs
+                      vides effacent le résultat). Classement : vainqueur 1er, finaliste 2e, perdants des demi-finales
+                      ex æquo 3es, etc. {r.link && <ExternalLink url={r.link} />}
+                    </p>
+                    {!canGenerate && (
+                      <p className="alert">
+                        Un tableau demande entre {MIN_BRACKET_PLAYERS} et {MAX_BRACKET_PLAYERS} joueurs inscrits
+                        ({n} actuellement).
+                      </p>
+                    )}
+                    {r.matches.length === 0 ? (
+                      generate(`Générer le tableau (${n} joueurs)`, false)
+                    ) : (
+                      <>
+                        <Bracket matches={r.matches} players={view.players} editable={{ roundId: r.id, action: saveMatch }} />
+                        <details className="danger-zone">
+                          <summary>Régénérer ou supprimer le tableau</summary>
+                          {generate("Régénérer le tableau", started)}
+                          <form action={deleteBracket} style={{ marginTop: "0.6rem" }}>
+                            <input type="hidden" name="roundId" value={r.id} />
+                            <button type="submit" className="danger">
+                              Supprimer le tableau
+                            </button>
+                          </form>
+                        </details>
+                      </>
+                    )}
+                  </div>
+                );
+              }
               const values = new Map(r.results.map((res) => [res.playerId, res.value]));
               const ranks = new Map(r.ranked.map((x) => [x.playerId, x]));
               return (

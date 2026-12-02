@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getAdmin } from "@/lib/auth";
+import { getUser } from "@/lib/auth";
 import { logout } from "./login/actions";
 import "./globals.css";
 
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const admin = await getAdmin();
+  const user = await getUser();
   return (
     <html lang="fr">
       <body>
@@ -24,18 +24,19 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </Link>
             <nav>
               <Link href="/">Classement général</Link>
+              <Link href="/tournois">Tournois</Link>
               <Link href="/sessions">Sessions</Link>
-              {admin ? (
+              {user ? (
                 <>
-                  <Link href="/admin">Administration</Link>
+                  {user.isAdmin && <Link href="/admin">Administration</Link>}
                   <form action={logout}>
-                    <button type="submit" className="link" title={`Connecté : ${admin.name}`}>
-                      Déconnexion
+                    <button type="submit" className="link" title={`Connecté : ${user.name}`}>
+                      Déconnexion ({user.name})
                     </button>
                   </form>
                 </>
               ) : (
-                <Link href="/login">Admin</Link>
+                <Link href="/login">Connexion</Link>
               )}
             </nav>
           </div>

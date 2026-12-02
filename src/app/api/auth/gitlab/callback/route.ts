@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createSession, gitlabEnabled, isAllowedAdmin } from "@/lib/auth";
+import { createSession, gitlabEnabled, isAllowedAdmin, safeNext } from "@/lib/auth";
+import { ensurePlayerForGitlabUser } from "@/lib/players";
 
 function fail(reason: string) {
   const url = new URL("/login", process.env.APP_URL);
   url.searchParams.set("erreur", reason);
   const res = NextResponse.redirect(url);
   res.cookies.delete("tm_oauth_state");
+  res.cookies.delete("tm_next");
   return res;
 }
 
@@ -38,12 +40,13 @@ export async function GET(req: NextRequest) {
   if (!userRes.ok) return fail("Impossible de récupérer le profil GitLab.");
   const user = (await userRes.json()) as { username: string; name: string };
 
-  if (!isAllowedAdmin(user.username)) {
-    return fail(`Le compte « ${user.username} » n'est pas administrateur.`);
-  }
+  // Tout compte de l'entreprise peut se connecter ; il devient joueur (inscription aux sessions).
+  await ensurePlayerForGitlabUser(user.username, user.name);
+  await createSession({ username: user.username, name: user.name, provider: "gitlab" });
 
-  await createSession({ username: user.username, name: user.name });
-  const res = NextResponse.redirect(new URL("/admin", process.env.APP_URL));
+  const next = safeNext(req.cookies.get("tm_next")?.value) ?? (isAllowedAdmin(user.username) ? "/admin" : "/");
+  const res = NextResponse.redirect(new URL(next, process.env.APP_URL));
   res.cookies.delete("tm_oauth_state");
+  res.cookies.delete("tm_next");
   return res;
 }

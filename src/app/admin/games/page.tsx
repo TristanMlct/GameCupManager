@@ -26,7 +26,9 @@ export default async function GamesPage({ searchParams }: { searchParams: FlashP
       <h1>Catalogue de jeux</h1>
       <p className="muted">
         Les jeux sont réutilisables d&apos;une session à l&apos;autre. Le type de score indique comment
-        départager les joueurs.
+        départager les joueurs ; le lien de la plateforme (optionnel) est proposé par défaut aux joueurs, et
+        chaque session peut le remplacer (salle, partie…). Le barème et le format (classement ou tableau)
+        se règlent par jeu dans chaque session.
       </p>
       <Flash {...await searchParams} />
 
@@ -47,6 +49,10 @@ export default async function GamesPage({ searchParams }: { searchParams: FlashP
           Description <span className="muted">(optionnel)</span>
           <input name="description" placeholder="Règles en une phrase" />
         </label>
+        <label className="grow">
+          Plateforme <span className="muted">(lien, optionnel)</span>
+          <input name="externalUrl" type="url" placeholder="https://…" />
+        </label>
         <button type="submit" className="primary">
           Ajouter
         </button>
@@ -60,6 +66,7 @@ export default async function GamesPage({ searchParams }: { searchParams: FlashP
               <th>Type de score</th>
               <th>Unité</th>
               <th>Description</th>
+              <th>Plateforme</th>
               <th className="num">Utilisé</th>
               <th></th>
             </tr>
@@ -89,6 +96,9 @@ export default async function GamesPage({ searchParams }: { searchParams: FlashP
                   </td>
                   <td>
                     <input form={f} name="description" defaultValue={g.description ?? ""} aria-label="Description" />
+                  </td>
+                  <td>
+                    <input form={f} name="externalUrl" type="url" defaultValue={g.externalUrl ?? ""} aria-label="Lien de la plateforme" placeholder="https://…" />
                   </td>
                   <td className="num">{g._count.rounds}×</td>
                   <td className="actions">

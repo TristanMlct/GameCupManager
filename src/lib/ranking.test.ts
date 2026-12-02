@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeGlobalStandings,
   computeSessionStandings,
+  parsePointsTable,
   parseScore,
   rankRound,
   sessionRankPoints,
@@ -206,5 +207,86 @@ describe("parseScore", () => {
     expect(parseScore("  ")).toBeNull();
     expect(parseScore("abc")).toBeNaN();
     expect(parseScore("1:x")).toBeNaN();
+  });
+});
+
+describe("barème personnalisé par manche", () => {
+  const results = [
+    { playerId: 1, value: 10 },
+    { playerId: 2, value: 30 },
+    { playerId: 3, value: 20 },
+    { playerId: 4, value: 5 },
+  ];
+
+  it("attribue les points de la place, 0 au-delà du barème", () => {
+    const r = rankRound(results, "HIGHER_WINS", [10, 6, 3]);
+    expect(r.map((x) => [x.playerId, x.points])).toEqual([
+      [2, 10],
+      [3, 6],
+      [1, 3],
+      [4, 0],
+    ]);
+  });
+
+  it("barème vide ou absent : N − rang + 1", () => {
+    expect(rankRound(results, "HIGHER_WINS", [])[0].points).toBe(4);
+    expect(rankRound(results, "HIGHER_WINS")[0].points).toBe(4);
+  });
+
+  it("ex æquo : même place, mêmes points", () => {
+    const r = rankRound(
+      [
+        { playerId: 1, value: 5 },
+        { playerId: 2, value: 5 },
+        { playerId: 3, value: 1 },
+      ],
+      "HIGHER_WINS",
+      [10, 6, 3],
+    );
+    expect(r.map((x) => x.points)).toEqual([10, 10, 3]);
+  });
+
+  it("est pris en compte dans le classement de session, avec le coefficient", () => {
+    const s = computeSessionStandings([1, 2], [
+      { id: 1, coefficient: 2, scoreType: "HIGHER_WINS", pointsTable: [5, 1], results: [
+        { playerId: 1, value: 1 },
+        { playerId: 2, value: 2 },
+      ] },
+    ]);
+    expect(s.map((x) => [x.playerId, x.points])).toEqual([
+      [2, 10],
+      [1, 2],
+    ]);
+  });
+});
+
+describe("parsePointsTable", () => {
+  it("accepte virgules, points-virgules et espaces", () => {
+    expect(parsePointsTable("10, 7; 5 3")).toEqual([10, 7, 5, 3]);
+    expect(parsePointsTable("")).toEqual([]);
+  });
+  it("signale les valeurs invalides", () => {
+    expect(parsePointsTable("10, abc").some(Number.isNaN)).toBe(true);
+    expect(parsePointsTable("-1").some(Number.isNaN)).toBe(true);
+  });
+});
+
+describe("places déjà connues (tableau)", () => {
+  it("conserve les ex æquo et les trous de la place, sans les recalculer", () => {
+    // 8 joueurs : 1 champion, 1 finaliste, 2 demi-finalistes, 4 quarts
+    const places = [1, 2, 3, 3, 5, 5, 5, 5].map((value, i) => ({ playerId: i + 1, value }));
+    const r = rankRound(places, "PLACED");
+    expect(r.map((x) => x.rank)).toEqual([1, 2, 3, 3, 5, 5, 5, 5]);
+    expect(r.map((x) => x.points)).toEqual([8, 7, 6, 6, 4, 4, 4, 4]);
+  });
+
+  it("provisoire : 3 joueurs encore en lice (place assurée 3) devant 5 éliminés ou en attente (5)", () => {
+    const places = [3, 3, 3, 5, 5, 5, 5, 5].map((value, i) => ({ playerId: i + 1, value }));
+    expect(rankRound(places, "PLACED").map((x) => x.points)).toEqual([6, 6, 6, 4, 4, 4, 4, 4]);
+  });
+
+  it("applique le barème par place", () => {
+    const places = [1, 2, 3, 3].map((value, i) => ({ playerId: i + 1, value }));
+    expect(rankRound(places, "PLACED", [10, 6, 3]).map((x) => x.points)).toEqual([10, 6, 3, 3]);
   });
 });

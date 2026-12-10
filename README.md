@@ -186,6 +186,9 @@ seuls le registry npm et les binaires Prisma (`binaries.prisma.sh`, ou un miroir
 
 ## Déploiement Kubernetes (Helm)
 
+Aide-mémoire des commandes (mise à jour, sauvegarde, retour arrière, première installation) :
+[`COMMANDES.md`](COMMANDES.md).
+
 La chart est dans `helm/gamecupmanager`. Elle déploie :
 
 - l'application (Deployment) — les **migrations** tournent dans un initContainer avant chaque démarrage ;

@@ -9,8 +9,8 @@ saisit les scores, la plateforme calcule et affiche les classements.
 ## Fonctionnalités
 
 - **Public** (sans connexion) : tournois, classement de chaque tournoi, sessions, détail des
-  jeux (tableaux compris), **écran live** à projeter (rafraîchi toutes les 10 s), lien **`/jouer`**
-  vers les jeux en ligne de la session en cours.
+  jeux (tableaux compris), **écran live** à projeter (rafraîchi toutes les 10 s), page de chaque jeu
+  (`/jeux/<n°>`, avec le lien pour le rejoindre en ligne), lien **`/jouer`** vers la session en cours.
 - **Joueurs** (connexion avec le compte GitLab de l'entreprise, sans droit particulier) :
   inscription et désinscription **au tournoi** en libre-service. Le compte devient un joueur à la
   première connexion. Un inscrit joue par défaut toutes les sessions du tournoi.
@@ -39,11 +39,12 @@ Un tournoi regroupe des sessions. Cycle conseillé :
    ou des poules, pour ne pas l'y placer.
 4. Le classement du tournoi se met à jour à chaque session terminée ; **Clôturer** le tournoi à la fin.
 
-**Jeux en ligne : un seul lien à partager.** Renseigner le « Lien plateforme » de chaque jeu en ligne de
-la session (salle skribbl, partie Petit Bac, blind test…). Partager ensuite **`<url-de-l-app>/jouer`** une
-fois pour tout le tournoi : il ouvre la session en cours, avec en haut de page un bouton « Rejoindre » par
-jeu (aussi affichés sur l'accueil, la page du tournoi et l'écran live). Aucune session en cours : il mène
-au tournoi publié. Ces liens sont donnés dans *Admin → Tournoi → Liens à partager*.
+**Une page par jeu, et un lien pour tout le tournoi.** Chaque jeu d'une session a sa page publique
+(`/jeux/<n°>`, adresse affichée dans sa configuration) : bouton « Rejoindre » vers le jeu en ligne si son
+« Lien plateforme » est renseigné (salle skribbl, partie Petit Bac, blind test…), puis ses scores et son
+classement, rafraîchis pendant la session. Partager aussi **`<url-de-l-app>/jouer`** une fois pour tout le
+tournoi : il ouvre la session en cours et la liste de ses jeux (également sur l'accueil et la page du
+tournoi) ; aucune session en cours : il mène au tournoi publié. Voir *Admin → Tournoi → Liens à partager*.
 
 **Inscriptions et sessions.** S'inscrire (ou être ajouté par un administrateur) ajoute le joueur à
 toutes les sessions **pas encore commencées** ; une session créée plus tard reprend tous les inscrits.
@@ -268,7 +269,7 @@ src/lib/heats.ts            Poules puis finales (fonctions pures, testées)
 src/lib/teams.ts            Équipes d'un tableau (fonctions pures, testées)
 src/lib/standings.ts        Chargement depuis la base + calcul
 src/lib/auth.ts             Sessions admin (cookie signé), OAuth GitLab
-src/app/                    Pages publiques (/, /jouer, /tournois, /tournois/[id], /sessions/[id], /sessions/[id]/live)
+src/app/                    Pages publiques (/, /jouer, /jeux/[id], /tournois, /tournois/[id], /sessions/[id], /sessions/[id]/live)
 src/app/tournois/actions.ts Inscriptions en libre-service
 src/app/admin/              Administration + actions serveur (actions.ts)
 ```

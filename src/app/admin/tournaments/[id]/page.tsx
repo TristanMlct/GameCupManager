@@ -80,8 +80,9 @@ export default async function AdminTournamentPage({
         <h2>Liens à partager</h2>
         <p className="small">
           <strong>Pour jouer</strong> : <span className="share-link">{appUrl}/jouer</span> — un seul lien pour tout le
-          tournoi : il ouvre la session en cours, avec en haut de page un bouton pour rejoindre chaque jeu en ligne
-          (lien réglé dans chaque jeu de la session, ou à défaut dans le catalogue).
+          tournoi : il ouvre la session en cours et la liste de ses jeux. Chaque jeu a aussi sa propre page à
+          partager (adresse dans la configuration du jeu, page de la session), avec le bouton pour le rejoindre en
+          ligne.
         </p>
         <p className="small">
           <strong>Inscription et classement</strong> : <span className="share-link">{appUrl}/tournois/{tournament.id}</span>

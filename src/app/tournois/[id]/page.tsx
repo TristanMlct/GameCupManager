@@ -8,7 +8,7 @@ import { fmtDate, fmtDateRange, fmtNumber, medal } from "@/lib/format";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { TournamentRegistration } from "@/components/Registration";
 import { StatusBadge, TournamentStatusBadge } from "@/components/StatusBadge";
-import { PlayLinks, toPlayable } from "@/components/PlayLinks";
+import { GamesList, toGameItem } from "@/components/GamesList";
 
 export default async function TournamentPage({
   params,
@@ -56,10 +56,10 @@ export default async function TournamentPage({
       {sessions
         .filter((s) => s.status === "IN_PROGRESS")
         .map((s) => (
-          <PlayLinks
+          <GamesList
             key={s.id}
             title={`En cours : ${s.name}`}
-            rounds={s.rounds.map(toPlayable)}
+            rounds={s.rounds.map(toGameItem)}
             sessionHref={`/sessions/${s.id}`}
           />
         ))}

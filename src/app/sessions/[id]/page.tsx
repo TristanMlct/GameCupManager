@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { TournamentRegistration } from "@/components/Registration";
 import { RoundDetail, SessionStandingsTable } from "@/components/SessionStandings";
-import { PlayLinks, toPlayable } from "@/components/PlayLinks";
+import { GamesList, toGameItem } from "@/components/GamesList";
 
 export default async function SessionPage({
   params,
@@ -66,9 +66,9 @@ export default async function SessionPage({
       <Flash {...await searchParams} />
 
       {session.status !== "FINISHED" && (
-        <PlayLinks
-          title={session.status === "IN_PROGRESS" ? "Rejoindre les jeux" : "Liens des jeux"}
-          rounds={session.rounds.map(toPlayable)}
+        <GamesList
+          title="Jeux du jour"
+          rounds={session.rounds.map(toGameItem)}
         />
       )}
 

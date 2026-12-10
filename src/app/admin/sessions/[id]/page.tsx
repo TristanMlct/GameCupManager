@@ -131,6 +131,7 @@ export default async function AdminSessionPage({
   const registeredPlayers = allPlayers.filter((p) => registered.has(p.id));
   const transitions = TRANSITIONS[session.status];
   const tournaments = await db.tournament.findMany({ orderBy: { startDate: "desc" } });
+  const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 
   return (
     <>
@@ -239,9 +240,10 @@ export default async function AdminSessionPage({
       <section className="card" id="jeux">
         <h2>Jeux de la session ({view.rounds.length})</h2>
         <p className="muted small">
-          Jeu en ligne (Petit Bac, skribbl, GeoGuessr, blind test…) : renseignez son « Lien plateforme » (la salle du
-          jour) dans ⚙ Configurer. Pendant la session, il s&apos;affiche en bouton « Rejoindre » en haut de la page
-          publique, sur la page du tournoi et via le lien <code>/jouer</code>.
+          Chaque jeu a sa page publique, avec son adresse à partager (dans ⚙ Configurer). Jeu en ligne (Petit Bac,
+          skribbl, GeoGuessr, blind test…) : renseignez son « Lien plateforme » (la salle du jour) ; sa page affiche
+          alors un bouton « Rejoindre ». La page de la session, celle du tournoi et le lien <code>/jouer</code>
+          listent les jeux du jour.
         </p>
         {view.rounds.map((r, i) => (
           <details key={r.id} className="round-config" id={`jeu-${r.id}`}>
@@ -265,6 +267,10 @@ export default async function AdminSessionPage({
               <RoundFields round={r} gameLink={r.game.externalUrl} />
               <button type="submit">Enregistrer</button>
             </form>
+            <p className="small">
+              Page du jeu à partager : <span className="share-link">{appUrl}/jeux/{r.id}</span>{" "}
+              <Link href={`/jeux/${r.id}`}>Ouvrir</Link>
+            </p>
             <div className="actions" style={{ justifyContent: "flex-start", marginTop: "0.6rem" }}>
               <form action={moveRound}>
                 <input type="hidden" name="id" value={r.id} />

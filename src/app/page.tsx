@@ -4,7 +4,7 @@ import { getAdmin } from "@/lib/auth";
 import { fmtDateRange } from "@/lib/format";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { TournamentStatusBadge } from "@/components/StatusBadge";
-import { PlayLinks, toPlayable } from "@/components/PlayLinks";
+import { GamesList, toGameItem } from "@/components/GamesList";
 import { getSessionsInProgress } from "@/lib/play";
 
 export default async function HomePage({ searchParams }: { searchParams: FlashParams }) {
@@ -26,10 +26,10 @@ export default async function HomePage({ searchParams }: { searchParams: FlashPa
       <Flash {...await searchParams} />
 
       {inProgress.map((s) => (
-        <PlayLinks
+        <GamesList
           key={s.id}
           title={`En cours : ${s.name}`}
-          rounds={s.rounds.map(toPlayable)}
+          rounds={s.rounds.map(toGameItem)}
           sessionHref={`/sessions/${s.id}`}
         />
       ))}

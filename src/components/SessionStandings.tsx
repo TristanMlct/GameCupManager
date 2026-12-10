@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { getSessionView } from "@/lib/standings";
 import { FINALS_PHASE } from "@/lib/heats";
 import { describeScoring, fmtNumber, fmtScore, linkHost, medal } from "@/lib/format";
@@ -75,7 +76,16 @@ export function ExternalLink({ url }: { url: string | null }) {
 }
 
 /** Détail d'une manche : tableau éventuel, scores bruts, rang et points. */
-export function RoundDetail({ round, players }: { round: View["rounds"][number]; players: View["players"] }) {
+export function RoundDetail({
+  round,
+  players,
+  standalone = false,
+}: {
+  round: View["rounds"][number];
+  players: View["players"];
+  /** Sur la page du jeu : pas de lien vers elle-même, le bouton « Rejoindre » est déjà affiché */
+  standalone?: boolean;
+}) {
   const bracket = round.format === "BRACKET";
   const heats = round.format === "HEATS";
   /** Places déduites (tableau, poules) : pas de score brut à afficher */
@@ -89,14 +99,22 @@ export function RoundDetail({ round, players }: { round: View["rounds"][number];
     <div className={`card ${placed ? "span-all" : ""}`} id={`manche-${round.id}`}>
       <div className="row-between">
         <h3>
-          {round.position}. {round.game.name}
+          {standalone ? (
+            "Scores et classement"
+          ) : (
+            <Link href={`/jeux/${round.id}`}>
+              {round.position}. {round.game.name}
+            </Link>
+          )}
         </h3>
         {round.coefficient !== 1 && <span className="badge">×{fmtNumber(round.coefficient)}</span>}
       </div>
-      {round.game.description && <p className="muted small">{round.game.description}</p>}
-      <p className="small">
-        <ExternalLink url={round.link} />
-      </p>
+      {!standalone && round.game.description && <p className="muted small">{round.game.description}</p>}
+      {!standalone && (
+        <p className="small">
+          <Link href={`/jeux/${round.id}`}>Page du jeu{round.link ? " (lien pour jouer)" : ""} →</Link>
+        </p>
+      )}
       {round.pointsTable.length > 0 && <p className="muted small">{describeScoring(round.pointsTable)}</p>}
 
       {bracket && round.matches.length > 0 && (

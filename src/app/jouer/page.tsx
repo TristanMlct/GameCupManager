@@ -3,13 +3,13 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSessionsInProgress } from "@/lib/play";
 import { fmtDate } from "@/lib/format";
-import { PlayLinks, toPlayable } from "@/components/PlayLinks";
+import { GamesList, toGameItem } from "@/components/GamesList";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Lien unique à partager pendant tout un tournoi : il mène à la session en cours (ses liens
- * de jeu en haut de page). Plusieurs sessions en cours : on les liste ; aucune : le programme.
+ * Lien unique à partager pendant tout un tournoi : il mène à la session en cours (la liste de
+ * ses jeux en haut de page). Plusieurs sessions en cours : on les liste ; aucune : le tournoi.
  */
 export default async function PlayPage() {
   const sessions = await getSessionsInProgress();
@@ -21,12 +21,7 @@ export default async function PlayPage() {
         <h1>🎮 Jouer maintenant</h1>
         {sessions.map((s) => (
           <div key={s.id}>
-            <PlayLinks title={s.name} rounds={s.rounds.map(toPlayable)} sessionHref={`/sessions/${s.id}`} />
-            {!s.rounds.some((r) => r.externalUrl ?? r.game.externalUrl) && (
-              <p className="card">
-                <Link href={`/sessions/${s.id}`}>{s.name}</Link> est en cours (pas de jeu en ligne).
-              </p>
-            )}
+            <GamesList title={s.name} rounds={s.rounds.map(toGameItem)} sessionHref={`/sessions/${s.id}`} />
           </div>
         ))}
       </>

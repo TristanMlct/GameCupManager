@@ -4,6 +4,8 @@ import { getAdmin } from "@/lib/auth";
 import { fmtDateRange } from "@/lib/format";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { TournamentStatusBadge } from "@/components/StatusBadge";
+import { PlayLinks, toPlayable } from "@/components/PlayLinks";
+import { getSessionsInProgress } from "@/lib/play";
 
 export default async function HomePage({ searchParams }: { searchParams: FlashParams }) {
   const admin = await getAdmin();
@@ -15,12 +17,22 @@ export default async function HomePage({ searchParams }: { searchParams: FlashPa
     },
   });
   const active = tournaments.filter((t) => t.status === "ACTIVE");
+  const inProgress = await getSessionsInProgress();
   const finished = tournaments.filter((t) => t.status === "FINISHED");
 
   return (
     <>
       <h1>Tournois</h1>
       <Flash {...await searchParams} />
+
+      {inProgress.map((s) => (
+        <PlayLinks
+          key={s.id}
+          title={`En cours : ${s.name}`}
+          rounds={s.rounds.map(toPlayable)}
+          sessionHref={`/sessions/${s.id}`}
+        />
+      ))}
 
       {tournaments.length === 0 && (
         <p className="empty">

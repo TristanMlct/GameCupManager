@@ -88,7 +88,8 @@ h3 { font-size: 1.05rem; margin: 0; }
 .stat { font-size: 0.95rem; color: var(--muted); }
 .stat-value { display: block; font-size: 2rem; font-weight: 700; color: var(--text); }
 
-.alert, .success { padding: 0.7rem 1rem; border-radius: var(--radius); margin: 1rem 0; }
+.alert, .success, .info { padding: 0.7rem 1rem; border-radius: var(--radius); margin: 1rem 0; }
+.info { background: var(--surface-2); color: var(--text); }
 .alert { background: var(--alert-bg); color: var(--alert-text); }
 .success { background: var(--success-bg); color: var(--success-text); }
 
@@ -213,3 +214,12 @@ textarea { font: inherit; color: var(--text); background: var(--surface); border
 .heats-title { margin: 1rem 0 0.5rem; }
 .badge-qualified { background: var(--success-bg); color: var(--success-text); }
 .heat .badge { margin-left: 0.4rem; font-size: 0.7rem; }
+
+/* --- Liens pour rejoindre les jeux en ligne --- */
+.play-links { border-left: 4px solid var(--primary); }
+.play-links h2 { margin: 0; }
+.play-links ul { list-style: none; padding: 0; margin: 0.6rem 0 0; }
+.play-links li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 0.45rem 0; border-top: 1px solid var(--border); }
+.live-links { display: flex; justify-content: center; gap: 2rem; flex-wrap: wrap; font-size: 1.4rem; margin: 0 0 1.5rem; }
+.live-links strong { color: var(--primary); }
+.share-link { font-family: ui-monospace, monospace; user-select: all; }

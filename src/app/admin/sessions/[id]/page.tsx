@@ -238,6 +238,11 @@ export default async function AdminSessionPage({
       {/* ---------------- Jeux ---------------- */}
       <section className="card" id="jeux">
         <h2>Jeux de la session ({view.rounds.length})</h2>
+        <p className="muted small">
+          Jeu en ligne (Petit Bac, skribbl, GeoGuessr, blind test…) : renseignez son « Lien plateforme » (la salle du
+          jour) dans ⚙ Configurer. Pendant la session, il s&apos;affiche en bouton « Rejoindre » en haut de la page
+          publique, sur la page du tournoi et via le lien <code>/jouer</code>.
+        </p>
         {view.rounds.map((r, i) => (
           <details key={r.id} className="round-config" id={`jeu-${r.id}`}>
             <summary>

@@ -21,6 +21,17 @@ export default async function LivePage({ params }: { params: Promise<{ id: strin
         {played.length} / {view.rounds.length} jeux joués
         {last && <> · dernier : {last.game.name}</>}
       </p>
+      {view.session.status === "IN_PROGRESS" && view.rounds.some((r) => r.link) && (
+        <div className="live-links">
+          {view.rounds
+            .filter((r) => r.link)
+            .map((r) => (
+              <span key={r.id}>
+                {r.game.name} : <strong>{r.link!.replace(/^https?:\/\//, "").replace(/\/$/, "")}</strong>
+              </span>
+            ))}
+        </div>
+      )}
       <SessionStandingsTable view={view} big />
     </div>
   );

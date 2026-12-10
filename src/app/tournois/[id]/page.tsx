@@ -8,6 +8,7 @@ import { fmtDate, fmtDateRange, fmtNumber, medal } from "@/lib/format";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { TournamentRegistration } from "@/components/Registration";
 import { StatusBadge, TournamentStatusBadge } from "@/components/StatusBadge";
+import { PlayLinks, toPlayable } from "@/components/PlayLinks";
 
 export default async function TournamentPage({
   params,
@@ -51,6 +52,17 @@ export default async function TournamentPage({
       </div>
       {tournament.description && <p>{tournament.description}</p>}
       <Flash {...await searchParams} />
+
+      {sessions
+        .filter((s) => s.status === "IN_PROGRESS")
+        .map((s) => (
+          <PlayLinks
+            key={s.id}
+            title={`En cours : ${s.name}`}
+            rounds={s.rounds.map(toPlayable)}
+            sessionHref={`/sessions/${s.id}`}
+          />
+        ))}
 
       {(open || registered) && (
         <div className="card register-box">

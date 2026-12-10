@@ -45,6 +45,7 @@ export default async function AdminTournamentPage({
   const allPlayers = await db.player.findMany({ orderBy: { name: "asc" } });
   const registered = new Set(tournament.players.map((p) => p.playerId));
   const lastDate = tournament.sessions.at(-1)?.date ?? tournament.startDate;
+  const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 
   return (
     <>
@@ -74,6 +75,18 @@ export default async function AdminTournamentPage({
           puis publiez-le : les collègues pourront alors s&apos;y inscrire (une seule inscription pour toutes les sessions).
         </p>
       )}
+
+      <section className="card">
+        <h2>Liens à partager</h2>
+        <p className="small">
+          <strong>Pour jouer</strong> : <span className="share-link">{appUrl}/jouer</span> — un seul lien pour tout le
+          tournoi : il ouvre la session en cours, avec en haut de page un bouton pour rejoindre chaque jeu en ligne
+          (lien réglé dans chaque jeu de la session, ou à défaut dans le catalogue).
+        </p>
+        <p className="small">
+          <strong>Inscription et classement</strong> : <span className="share-link">{appUrl}/tournois/{tournament.id}</span>
+        </p>
+      </section>
 
       <section className="card">
         <h2>Informations</h2>

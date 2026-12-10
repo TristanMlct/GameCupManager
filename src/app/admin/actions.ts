@@ -27,6 +27,7 @@ import {
   buildFinals,
   type HeatEntry,
 } from "@/lib/heats";
+import { MAX_TEAM_SIZE, captains, makeTeams, normalizeTeams, type TeamMember } from "@/lib/teams";
 
 // ---------------------------------------------------------------------------
 // Utilitaires
@@ -287,6 +288,7 @@ export async function setSessionPlayers(fd: FormData) {
       ? [
           db.bracketMatch.deleteMany({ where: { round: { sessionId } } }),
           db.heatEntry.deleteMany({ where: { round: { sessionId } } }),
+          db.teamMember.deleteMany({ where: { round: { sessionId } } }),
         ]
       : []),
     db.result.deleteMany({ where: { round: { sessionId }, playerId: { notIn: playerIds } } }),
@@ -328,7 +330,12 @@ function parseRoundConfig(fd: FormData, path: string) {
   const format = (str(fd, "format") || "RANKING") as RoundFormat;
   if (!FORMATS.includes(format)) back(path, { erreur: "Format invalide." });
 
-  return { coefficient, pointsTable, externalUrl, format };
+  const teamSize = Number(str(fd, "teamSize") || "1");
+  if (!Number.isInteger(teamSize) || teamSize < 1 || teamSize > MAX_TEAM_SIZE) {
+    back(path, { erreur: `Joueurs par équipe invalide (1 à ${MAX_TEAM_SIZE}).` });
+  }
+
+  return { coefficient, pointsTable, externalUrl, format, teamSize: format === "BRACKET" ? teamSize : 1 };
 }
 
 export async function addRound(fd: FormData) {
@@ -363,6 +370,13 @@ export async function updateRound(fd: FormData) {
   const config = parseRoundConfig(fd, path);
 
   const { results, matches, heatEntries } = round._count;
+  if (config.teamSize !== round.teamSize && matches > 0) {
+    back(
+      path,
+      { erreur: "Impossible de changer la taille des équipes : le tableau est déjà tiré. Supprimez-le d'abord." },
+      "jeux",
+    );
+  }
   if (config.format !== round.format && results + matches + heatEntries > 0) {
     back(
       path,
@@ -453,9 +467,15 @@ export async function saveResults(fd: FormData) {
 // Tableaux à élimination directe
 // ---------------------------------------------------------------------------
 
-/** Remplace tout le tableau d'une manche (atomique). */
-async function saveBracket(roundId: number, matches: BracketMatch[]) {
+/** Remplace tout le tableau d'une manche (atomique) ; `members` : nouvelles équipes, si elles changent. */
+async function saveBracket(roundId: number, matches: BracketMatch[], members?: TeamMember[]) {
   await db.$transaction([
+    ...(members
+      ? [
+          db.teamMember.deleteMany({ where: { roundId } }),
+          db.teamMember.createMany({ data: members.map((m) => ({ roundId, ...m })) }),
+        ]
+      : []),
     db.bracketMatch.deleteMany({ where: { roundId } }),
     db.bracketMatch.createMany({
       data: matches.map((m) => ({
@@ -492,26 +512,67 @@ export async function createBracket(fd: FormData) {
   }
 
   const ids = round.session.players.map((p) => p.playerId);
-  if (ids.length < MIN_BRACKET_PLAYERS || ids.length > MAX_BRACKET_PLAYERS) {
-    back(path, { erreur: `Un tableau demande entre ${MIN_BRACKET_PLAYERS} et ${MAX_BRACKET_PLAYERS} joueurs inscrits.` }, anchor);
+  const size = round.teamSize;
+  const entrants = size > 1 ? Math.floor(ids.length / size) : ids.length;
+  if (entrants < MIN_BRACKET_PLAYERS || entrants > MAX_BRACKET_PLAYERS) {
+    back(
+      path,
+      {
+        erreur:
+          size > 1
+            ? `Un tableau en équipes de ${size} demande entre ${MIN_BRACKET_PLAYERS * size} et ${MAX_BRACKET_PLAYERS * size} joueurs inscrits.`
+            : `Un tableau demande entre ${MIN_BRACKET_PLAYERS} et ${MAX_BRACKET_PLAYERS} joueurs inscrits.`,
+      },
+      anchor,
+    );
   }
 
-  // « registration » : ordre d'inscription = ordre des têtes de série ; sinon tirage au sort.
+  // « registration » : ordre d'inscription = ordre des têtes de série (et des équipes) ; sinon tirage au sort.
   if (str(fd, "seeding") !== "registration") {
     for (let i = ids.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [ids[i], ids[j]] = [ids[j], ids[i]];
     }
   }
-  await saveBracket(roundId, generateBracket(ids));
-  done(path, "Tableau généré.", anchor);
+  const members = size > 1 ? makeTeams(ids, size) : [];
+  await saveBracket(roundId, generateBracket(size > 1 ? captains(members) : ids), members);
+  done(path, size > 1 ? `Équipes tirées et tableau généré (${entrants} équipes).` : "Tableau généré.", anchor);
+}
+
+/** Modifie la composition des équipes (champ `team_<joueur>`), tant qu'aucun match n'est joué. */
+export async function setTeams(fd: FormData) {
+  await requireAdmin();
+  const roundId = int(fd, "roundId");
+  const round = await db.round.findUniqueOrThrow({ where: { id: roundId }, include: { matches: true, teamMembers: true } });
+  const path = `/admin/sessions/${round.sessionId}`;
+  const anchor = `manche-${roundId}`;
+  if (round.teamMembers.length === 0) back(path, { erreur: "Ce tableau n'est pas en équipes." }, anchor);
+  if (round.matches.some(isPlayed)) {
+    back(path, { erreur: "Des matchs sont déjà joués : les équipes ne peuvent plus changer (régénérez le tableau)." }, anchor);
+  }
+  let members: TeamMember[];
+  try {
+    members = normalizeTeams(
+      round.teamMembers.map((m) => {
+        const t = Number(fd.get(`team_${m.playerId}`));
+        return { playerId: m.playerId, team: Number.isInteger(t) && t >= 0 ? t : m.team };
+      }),
+    );
+  } catch (e) {
+    back(path, { erreur: e instanceof Error ? e.message : "Équipes invalides." }, anchor);
+  }
+  await saveBracket(roundId, generateBracket(captains(members)), members);
+  done(path, "Équipes modifiées, tableau mis à jour.", anchor);
 }
 
 export async function deleteBracket(fd: FormData) {
   await requireAdmin();
   const roundId = int(fd, "roundId");
   const round = await db.round.findUniqueOrThrow({ where: { id: roundId } });
-  await db.bracketMatch.deleteMany({ where: { roundId } });
+  await db.$transaction([
+    db.bracketMatch.deleteMany({ where: { roundId } }),
+    db.teamMember.deleteMany({ where: { roundId } }),
+  ]);
   done(`/admin/sessions/${round.sessionId}`, "Tableau supprimé.", `manche-${roundId}`);
 }
 

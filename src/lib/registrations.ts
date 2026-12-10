@@ -24,6 +24,7 @@ export async function addPlayersToTournament(tournamentId: number, playerIds: nu
     // Les inscrits à une session changent : un tableau ou des poules déjà tirés ne seraient plus valables.
     db.bracketMatch.deleteMany({ where: { round: { sessionId: { in: sessions.map((s) => s.id) } } } }),
     db.heatEntry.deleteMany({ where: { round: { sessionId: { in: sessions.map((s) => s.id) } } } }),
+    db.teamMember.deleteMany({ where: { round: { sessionId: { in: sessions.map((s) => s.id) } } } }),
     ...sessions.map((s) =>
       db.sessionPlayer.createMany({
         data: playerIds.map((playerId) => ({ sessionId: s.id, playerId })),
@@ -44,6 +45,7 @@ export async function removePlayersFromTournament(tournamentId: number, playerId
   await db.$transaction([
     db.bracketMatch.deleteMany({ where: { round: { sessionId: { in: sessionIds } } } }),
     db.heatEntry.deleteMany({ where: { round: { sessionId: { in: sessionIds } } } }),
+    db.teamMember.deleteMany({ where: { round: { sessionId: { in: sessionIds } } } }),
     db.result.deleteMany({ where: { round: { sessionId: { in: sessionIds } }, playerId: { in: playerIds } } }),
     db.sessionPlayer.deleteMany({ where: { sessionId: { in: sessionIds }, playerId: { in: playerIds } } }),
     db.tournamentPlayer.deleteMany({ where: { tournamentId, playerId: { in: playerIds } } }),

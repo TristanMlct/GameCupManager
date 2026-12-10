@@ -54,13 +54,15 @@ Classement du tournoi : chaque session terminée rapporte des points selon la pl
 |---|---|
 | **Format : classement** | on saisit un score (ou une place) par joueur, le type de score vient du catalogue |
 | **Format : tableau à élimination directe** | tirage au sort ou ordre d'inscription, puis un score par match ; le vainqueur avance seul. Si le nombre de joueurs n'est pas une puissance de 2, les meilleures têtes de série passent le 1er tour |
+| **Joueurs par équipe** (tableau) | 1 = individuel ; 2 = 2 contre 2 (baby-foot…), etc. Les équipes sont tirées avec le tableau (tirage au sort ou ordre d'inscription) et restent modifiables tant qu'aucun match n'est joué ; s'il reste des joueurs, ils complètent les premières équipes (une équipe de 3 qui tourne). Chaque joueur prend la place de son équipe |
 | **Format : poules puis finales** | (Mario Kart…) joueurs répartis en poules (tirage ou ordre d'inscription, modifiable), un score par joueur et par poule, puis finales par niveau : les meilleurs de chaque poule en finale principale, les suivants en finale des perdants (ou B, C… si plus de finales) |
 | **Coefficient** | multiplie les points du jeu |
 | **Barème par place** | ex. `10, 7, 5, 3, 1` : points du 1er, 2e… ; au-delà : 0. Vide = joueurs classés − rang + 1 |
 | **Lien plateforme** | bouton « Ouvrir sur … » côté public ; à défaut, le lien du jeu dans le catalogue |
 
 Classement d'un tableau : vainqueur 1er, finaliste 2e, perdants des demi-finales ex æquo 3es,
-des quarts 5es… Tant que le tableau n'est pas terminé, un joueur encore en lice est classé comme
+des quarts 5es… En équipes, les places se comptent en joueurs : sur 4 équipes de 2, les vainqueurs
+sont 1ers, les finalistes 3es, les demi-finalistes 5es (mêmes points qu'en individuel). Tant que le tableau n'est pas terminé, un joueur encore en lice est classé comme
 s'il perdait son match en cours (place assurée) : le classement est provisoire.
 Si les inscrits d'une session changent, ses tableaux et ses poules sont réinitialisés.
 
@@ -249,13 +251,14 @@ Sauvegarde : avec le PostgreSQL intégré, prévoir un `pg_dump` régulier, par 
 ## Structure
 
 ```
-prisma/schema.prisma        Modèle : Player, Tournament, Game, Session, SessionPlayer, Round, Result, BracketMatch, HeatEntry
+prisma/schema.prisma        Modèle : Player, Tournament, Game, Session, SessionPlayer, Round, Result, BracketMatch, HeatEntry, TeamMember
 prisma/seed.ts              Données de démonstration
 helm/gamecupmanager/        Chart Helm
 docker-entrypoint.sh        Commandes de l'image : start, migrate, seed
 src/lib/ranking.ts          Calcul des classements (fonctions pures)
 src/lib/bracket.ts          Tableaux à élimination directe (fonctions pures, testées)
 src/lib/heats.ts            Poules puis finales (fonctions pures, testées)
+src/lib/teams.ts            Équipes d'un tableau (fonctions pures, testées)
 src/lib/standings.ts        Chargement depuis la base + calcul
 src/lib/auth.ts             Sessions admin (cookie signé), OAuth GitLab
 src/app/                    Pages publiques (/, /tournois, /tournois/[id], /sessions/[id], /sessions/[id]/live)
@@ -269,7 +272,7 @@ src/app/admin/              Administration + actions serveur (actions.ts)
 - Fiche joueur : historique, statistiques, meilleur jeu
 - Import CSV des joueurs ou synchronisation depuis un groupe GitLab
 - Administrateurs désignés par groupe GitLab plutôt que par liste
-- Autres formats de tableau (double élimination, poules / round-robin, match pour la 3e place), épreuves par équipes
+- Autres formats de tableau (double élimination, round-robin, match pour la 3e place), équipes pour les jeux au classement (blind test en équipes…)
 - Notifications (rappel de session, ouverture des inscriptions)
 - Badges et records par jeu
 

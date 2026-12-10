@@ -100,7 +100,7 @@ export function RoundDetail({ round, players }: { round: View["rounds"][number];
       {round.pointsTable.length > 0 && <p className="muted small">{describeScoring(round.pointsTable)}</p>}
 
       {bracket && round.matches.length > 0 && (
-        <Bracket matches={round.matches} players={players} />
+        <Bracket matches={round.matches} players={round.bracketPlayers} />
       )}
       {bracket && round.matches.length === 0 && <p className="muted small">Le tableau n&apos;a pas encore été tiré.</p>}
 

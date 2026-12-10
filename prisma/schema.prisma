@@ -49,6 +49,7 @@ model Player {
   matchesWon     BracketMatch[]     @relation("MatchWinner")
   tournaments    TournamentPlayer[]
   heatEntries    HeatEntry[]
+  teamMembers    TeamMember[]
 }
 
 /// Un tournoi regroupe plusieurs sessions (ex. sur plusieurs jours) avec son propre classement
@@ -125,6 +126,8 @@ model Round {
   position    Int
   coefficient Float          @default(1)
   format      RoundFormat    @default(RANKING)
+  /// Joueurs par équipe pour un tableau (1 = individuel, 2 = 2 contre 2…)
+  teamSize    Int            @default(1)
   /// Points par place (1er, 2e…). Vide = nombre de joueurs classés − rang + 1
   pointsTable Float[]        @default([])
   /// Lien vers la plateforme externe (salle, partie, tableau…) ; à défaut, celui du jeu
@@ -132,6 +135,7 @@ model Round {
   results     Result[]
   matches     BracketMatch[]
   heatEntries HeatEntry[]
+  teamMembers TeamMember[]
 
   @@index([sessionId])
 }
@@ -180,4 +184,16 @@ model HeatEntry {
   value    Float?
 
   @@id([roundId, phase, playerId])
+}
+
+/// Composition des équipes d'un tableau en équipes. Dans le tableau, l'équipe est représentée
+/// par son membre au plus petit identifiant (son « capitaine ») ; team = n° d'équipe, 0 = tête de série n° 1.
+model TeamMember {
+  round    Round  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  roundId  Int
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  playerId Int
+  team     Int
+
+  @@id([roundId, playerId])
 }

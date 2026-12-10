@@ -17,6 +17,7 @@ import { Flash, type FlashParams } from "@/components/Flash";
 import { Bracket } from "@/components/Bracket";
 import { Heats } from "@/components/Heats";
 import { FINALS_PHASE, MAX_HEATS } from "@/lib/heats";
+import { MAX_TEAM_SIZE, teamName, teamsOf } from "@/lib/teams";
 import { ExternalLink, SessionStandingsTable } from "@/components/SessionStandings";
 import {
   addRound,
@@ -26,6 +27,7 @@ import {
   generateFinals,
   generateHeats,
   saveHeatScores,
+  setTeams,
   deleteRound,
   deleteSession,
   moveRound,
@@ -53,6 +55,7 @@ const TRANSITIONS = {
 
 type RoundConfig = {
   coefficient: number;
+  teamSize: number;
   format: keyof typeof FORMAT_LABELS;
   pointsTable: number[];
   externalUrl: string | null;
@@ -68,6 +71,16 @@ function RoundFields({ round, gameLink }: { round?: RoundConfig; gameLink?: stri
           {Object.entries(FORMAT_LABELS).map(([k, label]) => (
             <option key={k} value={k}>
               {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Joueurs par équipe <span className="muted">(tableau)</span>
+        <select name="teamSize" defaultValue={round?.teamSize ?? 1}>
+          {Array.from({ length: MAX_TEAM_SIZE }, (_, k) => k + 1).map((k) => (
+            <option key={k} value={k}>
+              {k === 1 ? "Individuel" : `${k} contre ${k}`}
             </option>
           ))}
         </select>
@@ -232,6 +245,11 @@ export default async function AdminSessionPage({
                 {r.position}. {r.game.name}
               </strong>
               <span className="badge">{FORMAT_BADGES[r.format]}</span>
+              {r.format === "BRACKET" && r.teamSize > 1 && (
+                <span className="badge">
+                  {r.teamSize} contre {r.teamSize}
+                </span>
+              )}
               {r.coefficient !== 1 && <span className="badge">×{fmtNumber(r.coefficient)}</span>}
               <span className="muted small grow">{describeScoring(r.pointsTable)}</span>
               <ExternalLink url={r.link} />
@@ -306,7 +324,10 @@ export default async function AdminSessionPage({
               if (r.format === "BRACKET") {
                 const started = r.matches.some(isPlayed);
                 const n = registeredPlayers.length;
-                const canGenerate = n >= MIN_BRACKET_PLAYERS && n <= MAX_BRACKET_PLAYERS;
+                const size = r.teamSize;
+                const entrants = size > 1 ? Math.floor(n / size) : n;
+                const canGenerate = entrants >= MIN_BRACKET_PLAYERS && entrants <= MAX_BRACKET_PLAYERS;
+                const teams = teamsOf(r.teamMembers);
                 const generate = (label: string, confirm: boolean) => (
                   <form action={createBracket} className="inline-form">
                     <input type="hidden" name="roundId" value={r.id} />
@@ -332,24 +353,69 @@ export default async function AdminSessionPage({
                     <h3>
                       {r.position}. {r.game.name}
                       <span className="badge">Tableau</span>
+                      {size > 1 && (
+                        <span className="badge">
+                          {size} contre {size}
+                        </span>
+                      )}
                       {r.coefficient !== 1 && <span className="badge">×{fmtNumber(r.coefficient)}</span>}
                     </h3>
                     <p className="muted small">
                       Saisissez le score des deux joueurs : le plus grand gagne et avance automatiquement (deux champs
                       vides effacent le résultat). Classement : vainqueur 1er, finaliste 2e, perdants des demi-finales
                       ex æquo 3es, etc. {r.link && <ExternalLink url={r.link} />}
+                      {size > 1 &&
+                        ` En équipes : les équipes de ${size} sont tirées avec le tableau (s'il reste des joueurs, ils
+                        complètent les premières équipes, qui tournent) ; chaque joueur prend la place de son équipe.`}
                     </p>
                     {!canGenerate && (
                       <p className="alert">
-                        Un tableau demande entre {MIN_BRACKET_PLAYERS} et {MAX_BRACKET_PLAYERS} joueurs inscrits
+                        {size > 1
+                          ? `Un tableau en équipes de ${size} demande entre ${MIN_BRACKET_PLAYERS * size} et ${MAX_BRACKET_PLAYERS * size} joueurs inscrits`
+                          : `Un tableau demande entre ${MIN_BRACKET_PLAYERS} et ${MAX_BRACKET_PLAYERS} joueurs inscrits`}{" "}
                         ({n} actuellement).
                       </p>
                     )}
                     {r.matches.length === 0 ? (
-                      generate(`Générer le tableau (${n} joueurs)`, false)
+                      generate(
+                        size > 1
+                          ? `Tirer les équipes et le tableau (${n} joueurs → ${entrants} équipes)`
+                          : `Générer le tableau (${n} joueurs)`,
+                        false,
+                      )
                     ) : (
                       <>
-                        <Bracket matches={r.matches} players={view.players} editable={{ roundId: r.id, action: saveMatch }} />
+                        <Bracket matches={r.matches} players={r.bracketPlayers} editable={{ roundId: r.id, action: saveMatch }} />
+                        {teams.length > 0 && !started && (
+                          <details className="card-sub">
+                            <summary>Modifier les équipes ({teams.length})</summary>
+                            <form action={setTeams} className="stack">
+                              <input type="hidden" name="roundId" value={r.id} />
+                              <div className="checkbox-grid">
+                                {teams.flatMap((team, t) =>
+                                  team.map((playerId) => (
+                                    <label key={playerId}>
+                                      {view.players.get(playerId)?.name}
+                                      <select name={`team_${playerId}`} defaultValue={t}>
+                                        {teams.map((other, k) => (
+                                          <option key={k} value={k}>
+                                            Équipe {k + 1} ({teamName(other, view.players)})
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                  )),
+                                )}
+                              </div>
+                              <div className="row">
+                                <button type="submit">Enregistrer les équipes</button>
+                                <span className="muted small">
+                                  Possible tant qu&apos;aucun match n&apos;est joué. L&apos;équipe 1 reste tête de série n° 1, etc.
+                                </span>
+                              </div>
+                            </form>
+                          </details>
+                        )}
                         <details className="danger-zone">
                           <summary>Régénérer ou supprimer le tableau</summary>
                           {generate("Régénérer le tableau", started)}

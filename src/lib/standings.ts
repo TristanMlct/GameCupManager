@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "./db";
 import { bracketPlacements } from "./bracket";
 import { heatPlacements } from "./heats";
+import { expandTeamPlacements, teamName, teamsOf } from "./teams";
 import {
   computeTournamentStandings,
   computeSessionStandings,
@@ -15,7 +16,7 @@ const sessionInclude = {
   players: { include: { player: true }, orderBy: { registeredAt: "asc" as const } },
   rounds: {
     orderBy: { position: "asc" as const },
-    include: { game: true, results: true, matches: true, heatEntries: true },
+    include: { game: true, results: true, matches: true, heatEntries: true, teamMembers: true },
   },
 };
 
@@ -33,9 +34,14 @@ type LoadedRound = LoadedSession["rounds"][number];
  */
 function effectiveRound(r: LoadedRound): { scoreType: RoundScoring; results: { playerId: number; value: number }[] } {
   if (r.format === "BRACKET") {
+    // En équipes, le tableau oppose les capitaines : chaque membre prend la place de son équipe.
+    const placements = bracketPlacements(r.matches);
     return {
       scoreType: "PLACED",
-      results: bracketPlacements(r.matches).map((p) => ({ playerId: p.playerId, value: p.rank })),
+      results: (r.teamMembers.length ? expandTeamPlacements(placements, r.teamMembers) : placements).map((p) => ({
+        playerId: p.playerId,
+        value: p.rank,
+      })),
     };
   }
   if (r.format === "HEATS") {
@@ -79,6 +85,13 @@ export async function getSessionView(id: number) {
         scoreType: eff.scoreType,
         /** Lien vers la plateforme externe : celui de la manche, sinon celui du jeu */
         link: r.externalUrl ?? r.game.externalUrl ?? null,
+        /** Noms affichés dans le tableau : en équipes, le capitaine porte le nom de l'équipe (« Alice & Bob ») */
+        bracketPlayers: r.teamMembers.length
+          ? new Map([
+              ...players,
+              ...teamsOf(r.teamMembers).map((t) => [t[0], { ...players.get(t[0])!, name: teamName(t, players) }] as const),
+            ])
+          : players,
         /** Nombre de tours du tableau (0 s'il n'y en a pas) */
         stages: Math.max(0, ...r.matches.map((m) => m.stage)),
         ranked: rankRound(

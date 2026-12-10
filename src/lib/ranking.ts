@@ -5,7 +5,8 @@
  *               (ex æquo = même rang, le suivant saute : 1, 1, 3).
  *               Points de manche = N − rang + 1 (N = joueurs ayant un score),
  *               ou, si la manche définit un barème, les points de la place.
- *  2. Session : somme des points de manche × coefficient.
+ *  2. Session : somme des points de manche × coefficient. Un participant sans aucun score
+ *               dans la session est absent : il n'est pas classé et ne marque rien.
  *  3. Global  : chaque session terminée rapporte des points selon la place
  *               finale (25-18-15-…), on additionne les meilleures sessions.
  */
@@ -88,10 +89,11 @@ export interface RoundInput {
 
 export interface SessionStanding {
   playerId: number;
-  rank: number;
+  /** Place dans la session ; null = absent (aucun score dans aucun jeu de la session) */
+  rank: number | null;
   /** Somme pondérée des points de manche */
   points: number;
-  /** Points rapportés au classement général par la place finale */
+  /** Points rapportés au classement du tournoi par la place finale (0 si absent) */
   rankPoints: number;
   /** Détail par manche (id de manche → points pondérés), absent si pas de score */
   byRound: Record<number, number>;
@@ -116,14 +118,22 @@ export function computeSessionStandings(playerIds: number[], rounds: RoundInput[
     }
   }
 
-  const sorted = [...totals.entries()]
-    .map(([playerId, t]) => ({ playerId, ...t }))
+  const rows = [...totals.entries()].map(([playerId, t]) => ({ playerId, ...t }));
+  // Présent = au moins un score (même nul) dans un jeu de la session.
+  const present = rows
+    .filter((r) => Object.keys(r.byRound).length > 0)
     .sort((a, b) => b.points - a.points || a.playerId - b.playerId);
+  const absent = rows
+    .filter((r) => Object.keys(r.byRound).length === 0)
+    .sort((a, b) => a.playerId - b.playerId);
 
-  return assignRanks(sorted, (a, b) => Math.abs(a.points - b.points) < EPSILON).map((s) => ({
-    ...s,
-    rankPoints: sessionRankPoints(s.rank),
-  }));
+  return [
+    ...assignRanks(present, (a, b) => Math.abs(a.points - b.points) < EPSILON).map((s) => ({
+      ...s,
+      rankPoints: sessionRankPoints(s.rank),
+    })),
+    ...absent.map((s) => ({ ...s, rank: null, rankPoints: 0 })),
+  ];
 }
 
 // ---------------------------------------------------------------------------

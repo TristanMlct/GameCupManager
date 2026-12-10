@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { bracketPlacements } from "./bracket";
+import { heatPlacements } from "./heats";
 import {
   computeTournamentStandings,
   computeSessionStandings,
@@ -14,7 +15,7 @@ const sessionInclude = {
   players: { include: { player: true }, orderBy: { registeredAt: "asc" as const } },
   rounds: {
     orderBy: { position: "asc" as const },
-    include: { game: true, results: true, matches: true },
+    include: { game: true, results: true, matches: true, heatEntries: true },
   },
 };
 
@@ -28,13 +29,19 @@ type LoadedRound = LoadedSession["rounds"][number];
 
 /**
  * Scores pris en compte pour une manche : ceux saisis, ou, pour un tableau à élimination
- * directe, les places déduites du tableau (places déjà connues, ex æquo compris).
+ * directe et pour des poules puis finales, les places déduites (déjà connues, ex æquo compris).
  */
 function effectiveRound(r: LoadedRound): { scoreType: RoundScoring; results: { playerId: number; value: number }[] } {
   if (r.format === "BRACKET") {
     return {
       scoreType: "PLACED",
       results: bracketPlacements(r.matches).map((p) => ({ playerId: p.playerId, value: p.rank })),
+    };
+  }
+  if (r.format === "HEATS") {
+    return {
+      scoreType: "PLACED",
+      results: heatPlacements(r.heatEntries, r.game.scoreType).map((p) => ({ playerId: p.playerId, value: p.rank })),
     };
   }
   return { scoreType: r.game.scoreType, results: r.results };
@@ -87,13 +94,13 @@ export async function getSessionView(id: number) {
 /** Classement du tournoi à partir de ses sessions terminées. */
 function rankSessions(sessions: LoadedSession[], bestCount?: number) {
 
+  // Un absent (aucun score dans la session) ne marque rien et la session ne compte pas comme jouée.
   const participations: SessionParticipation[] = sessions.flatMap((s) =>
-    standingsOf(s).map((st) => ({
-      sessionId: s.id,
-      playerId: st.playerId,
-      rank: st.rank,
-      rankPoints: st.rankPoints,
-    })),
+    standingsOf(s).flatMap((st) =>
+      st.rank === null
+        ? []
+        : [{ sessionId: s.id, playerId: st.playerId, rank: st.rank, rankPoints: st.rankPoints }],
+    ),
   );
 
   const players = new Map(

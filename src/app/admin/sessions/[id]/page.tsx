@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSessionView } from "@/lib/standings";
 import {
+  FORMAT_BADGES,
   FORMAT_LABELS,
   SCORE_TYPE_LABELS,
   describeScoring,
@@ -14,11 +15,17 @@ import { MAX_BRACKET_PLAYERS, MIN_BRACKET_PLAYERS, isPlayed } from "@/lib/bracke
 import { StatusBadge } from "@/components/StatusBadge";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { Bracket } from "@/components/Bracket";
+import { Heats } from "@/components/Heats";
+import { FINALS_PHASE, MAX_HEATS } from "@/lib/heats";
 import { ExternalLink, SessionStandingsTable } from "@/components/SessionStandings";
 import {
   addRound,
   createBracket,
   deleteBracket,
+  deleteFinals,
+  generateFinals,
+  generateHeats,
+  saveHeatScores,
   deleteRound,
   deleteSession,
   moveRound,
@@ -181,8 +188,9 @@ export default async function AdminSessionPage({
         <h2>Participants ({registered.size})</h2>
         {session.tournament && (
           <p className="muted small">
-            Par défaut, tous les inscrits au tournoi participent. Décochez un joueur absent ce jour-là, ou ajoutez
-            un joueur sans compte.{" "}
+            Par défaut, tous les inscrits au tournoi participent. Un joueur sans aucun score dans la session est
+            considéré absent : non classé, 0 point au tournoi. Avant de tirer un tableau ou des poules, décochez les
+            absents du jour pour ne pas les y placer.{" "}
             <Link href={`/admin/tournaments/${session.tournament.id}#inscrits`}>Gérer les inscrits du tournoi</Link>
           </p>
         )}
@@ -223,7 +231,7 @@ export default async function AdminSessionPage({
               <strong>
                 {r.position}. {r.game.name}
               </strong>
-              <span className="badge">{r.format === "BRACKET" ? "Tableau" : "Classement"}</span>
+              <span className="badge">{FORMAT_BADGES[r.format]}</span>
               {r.coefficient !== 1 && <span className="badge">×{fmtNumber(r.coefficient)}</span>}
               <span className="muted small grow">{describeScoring(r.pointsTable)}</span>
               <ExternalLink url={r.link} />
@@ -290,7 +298,7 @@ export default async function AdminSessionPage({
       ) : (
         <>
           <p className="muted small">
-            Laisser vide si le joueur n&apos;a pas joué. Les temps peuvent être saisis en secondes (83,4) ou en
+            Laisser vide si le joueur n&apos;a pas joué (sans aucun score dans la session, il est absent). Les temps peuvent être saisis en secondes (83,4) ou en
             minutes:secondes (1:23,4).
           </p>
           <div className="grid">
@@ -351,6 +359,105 @@ export default async function AdminSessionPage({
                               Supprimer le tableau
                             </button>
                           </form>
+                        </details>
+                      </>
+                    )}
+                  </div>
+                );
+              }
+              if (r.format === "HEATS") {
+                const n = registeredPlayers.length;
+                const heatCount = Math.max(0, ...r.heatEntries.filter((e) => e.phase !== FINALS_PHASE).map((e) => e.group + 1));
+                const hasFinals = r.heatEntries.some((e) => e.phase === FINALS_PHASE);
+                const scored = r.heatEntries.some((e) => e.value !== null);
+                const counts = (max: number) =>
+                  Array.from({ length: Math.max(1, Math.min(MAX_HEATS, max)) }, (_, k) => k + 1);
+                const generate = (label: string, confirm: boolean) => (
+                  <form action={generateHeats} className="inline-form">
+                    <input type="hidden" name="roundId" value={r.id} />
+                    <label>
+                      Nombre de poules
+                      <select name="count" defaultValue={Math.min(2, n) || 1}>
+                        {counts(n).map((k) => (
+                          <option key={k} value={k}>
+                            {k} poule{k > 1 ? "s" : ""} ({Math.ceil(n / k)} joueurs max.)
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Répartition
+                      <select name="seeding" defaultValue="random">
+                        <option value="random">Tirage au sort</option>
+                        <option value="registration">Ordre d&apos;inscription</option>
+                      </select>
+                    </label>
+                    {confirm && (
+                      <label className="checkbox">
+                        <input type="checkbox" name="confirm" value="yes" /> Confirmer l&apos;effacement des scores
+                      </label>
+                    )}
+                    <button type="submit" className={r.heatEntries.length ? "danger" : "primary"} disabled={n < 1}>
+                      {label}
+                    </button>
+                  </form>
+                );
+                return (
+                  <div key={r.id} className="card span-all" id={`manche-${r.id}`}>
+                    <h3>
+                      {r.position}. {r.game.name}
+                      <span className="badge">Poules + finales</span>
+                      {r.coefficient !== 1 && <span className="badge">×{fmtNumber(r.coefficient)}</span>}
+                    </h3>
+                    <p className="muted small">
+                      1. Répartir les joueurs en poules, saisir le score de chaque poule ({SCORE_TYPE_LABELS[r.game.scoreType].toLowerCase()}
+                      {r.game.unit && `, en ${r.game.unit}`}) — un joueur laissé vide est considéré absent. 2. Lancer les
+                      finales : les meilleurs de chaque poule jouent la finale principale, les suivants la finale des
+                      perdants (ou B, C… avec plus de finales). 3. Saisir les scores des finales. Classement : finale
+                      principale d&apos;abord, puis les suivantes. {r.link && <ExternalLink url={r.link} />}
+                    </p>
+                    {r.heatEntries.length === 0 ? (
+                      generate(`Répartir en poules (${n} joueurs)`, false)
+                    ) : (
+                      <>
+                        <Heats
+                          entries={r.heatEntries}
+                          players={view.players}
+                          scoreType={r.game.scoreType}
+                          unit={r.game.unit}
+                          editable={{ roundId: r.id, action: saveHeatScores }}
+                        />
+                        {!hasFinals && (
+                          <form action={generateFinals} className="inline-form card-sub">
+                            <input type="hidden" name="roundId" value={r.id} />
+                            <label>
+                              Nombre de finales
+                              <select name="count" defaultValue={Math.max(1, heatCount)}>
+                                {counts(Math.floor(n / 2)).map((k) => (
+                                  <option key={k} value={k}>
+                                    {k === 1 ? "1 finale (tout le monde)" : k === 2 ? "2 : finale + finale des perdants" : `${k} finales`}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <button type="submit" className="primary" disabled={!scored}>
+                              🏁 Lancer les finales
+                            </button>
+                            {!scored && <span className="muted small">Saisissez d&apos;abord les scores des poules.</span>}
+                          </form>
+                        )}
+                        <details className="danger-zone">
+                          <summary>{hasFinals ? "Supprimer les finales ou refaire les poules" : "Refaire les poules"}</summary>
+                          {hasFinals && (
+                            <form action={deleteFinals}>
+                              <p className="small">Supprime les finales et leurs scores ; les poules redeviennent modifiables.</p>
+                              <input type="hidden" name="roundId" value={r.id} />
+                              <button type="submit" className="danger">
+                                Supprimer les finales
+                              </button>
+                            </form>
+                          )}
+                          {generate("Refaire les poules (efface tout)", scored)}
                         </details>
                       </>
                     )}

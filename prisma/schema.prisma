@@ -32,6 +32,7 @@ enum TournamentStatus {
 enum RoundFormat {
   RANKING /// scores ou places saisis, classement déduit
   BRACKET /// tableau à élimination directe, classement déduit du tableau
+  HEATS /// poules puis finales par niveau (Mario Kart…), classement déduit des finales
 }
 
 model Player {
@@ -47,6 +48,7 @@ model Player {
   matchesAsB     BracketMatch[]     @relation("MatchPlayerB")
   matchesWon     BracketMatch[]     @relation("MatchWinner")
   tournaments    TournamentPlayer[]
+  heatEntries    HeatEntry[]
 }
 
 /// Un tournoi regroupe plusieurs sessions (ex. sur plusieurs jours) avec son propre classement
@@ -129,6 +131,7 @@ model Round {
   externalUrl String?
   results     Result[]
   matches     BracketMatch[]
+  heatEntries HeatEntry[]
 
   @@index([sessionId])
 }
@@ -162,4 +165,19 @@ model BracketMatch {
   winnerId  Int?
 
   @@unique([roundId, stage, index])
+}
+
+/// Place d'un joueur dans une manche « poules puis finales ».
+/// phase 1 = poules, phase 2 = finales ; group = n° de poule ou de finale (0 = finale principale).
+model HeatEntry {
+  round    Round  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  roundId  Int
+  phase    Int
+  group    Int
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  playerId Int
+  /// Score (ou place) dans sa poule / sa finale ; null = pas encore saisi
+  value    Float?
+
+  @@id([roundId, phase, playerId])
 }

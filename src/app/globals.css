@@ -139,6 +139,7 @@ table.compact { margin: 0.5rem 0; }
 tr.podium-1 { background: var(--gold); }
 tr.podium-2 { background: var(--silver); }
 tr.podium-3 { background: var(--bronze); }
+tr.absent td { color: var(--muted); }
 
 /* --- Écran live --- */
 .live { padding-top: 1rem; }
@@ -203,3 +204,12 @@ textarea { font: inherit; color: var(--text); background: var(--surface); border
 .grid.wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; }
 .span-all { grid-column: 1 / -1; }
 .inline-form.card-sub { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+
+/* --- Poules puis finales --- */
+.heats { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.75rem; }
+.heat { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.6rem 0.8rem; background: var(--surface-2); }
+.heat h4 { margin: 0 0 0.3rem; }
+.heat td input { width: 5.5rem; }
+.heats-title { margin: 1rem 0 0.5rem; }
+.badge-qualified { background: var(--success-bg); color: var(--success-text); }
+.heat .badge { margin-left: 0.4rem; font-size: 0.7rem; }

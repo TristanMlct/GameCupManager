@@ -37,6 +37,7 @@ function fakeValue(scoreType: ScoreType, skill: number, i: number, n: number) {
 
 async function main() {
   await db.bracketMatch.deleteMany();
+  await db.heatEntry.deleteMany();
   await db.tournamentPlayer.deleteMany();
   await db.result.deleteMany();
   await db.round.deleteMany();

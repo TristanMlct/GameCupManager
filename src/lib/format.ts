@@ -20,6 +20,14 @@ export const TOURNAMENT_STATUS_LABELS = {
 export const FORMAT_LABELS = {
   RANKING: "Classement (scores ou places)",
   BRACKET: "Tableau à élimination directe",
+  HEATS: "Poules puis finales (kart…)",
+} as const;
+
+/** Libellé court du format, pour un badge. */
+export const FORMAT_BADGES = {
+  RANKING: "Classement",
+  BRACKET: "Tableau",
+  HEATS: "Poules + finales",
 } as const;
 
 const nf = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });

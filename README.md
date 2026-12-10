@@ -32,8 +32,10 @@ Un tournoi regroupe des sessions. Cycle conseillé :
 2. **Publier** le tournoi : les collègues se connectent avec leur compte entreprise et s'inscrivent
    **au tournoi** (une seule fois). Ils jouent alors par défaut toutes ses sessions. Publier une
    session la rend « À venir » (visible) ; elle reste invisible tant qu'elle est en brouillon.
-3. Le jour J : *Démarrer* la session, saisir les scores / jouer le tableau, *Terminer*. Un joueur absent
-   ce jour-là se décoche dans la liste des participants de la session.
+3. Le jour J : *Démarrer* la session, saisir les scores / jouer le tableau ou les poules, *Terminer*.
+   Un joueur absent ce jour-là n'a rien à faire : sans aucun score dans la session, il n'est pas classé et
+   ne marque aucun point au tournoi. Le décocher des participants n'est utile qu'avant de tirer un tableau
+   ou des poules, pour ne pas l'y placer.
 4. Le classement du tournoi se met à jour à chaque session terminée ; **Clôturer** le tournoi à la fin.
 
 **Inscriptions et sessions.** S'inscrire (ou être ajouté par un administrateur) ajoute le joueur à
@@ -52,6 +54,7 @@ Classement du tournoi : chaque session terminée rapporte des points selon la pl
 |---|---|
 | **Format : classement** | on saisit un score (ou une place) par joueur, le type de score vient du catalogue |
 | **Format : tableau à élimination directe** | tirage au sort ou ordre d'inscription, puis un score par match ; le vainqueur avance seul. Si le nombre de joueurs n'est pas une puissance de 2, les meilleures têtes de série passent le 1er tour |
+| **Format : poules puis finales** | (Mario Kart…) joueurs répartis en poules (tirage ou ordre d'inscription, modifiable), un score par joueur et par poule, puis finales par niveau : les meilleurs de chaque poule en finale principale, les suivants en finale des perdants (ou B, C… si plus de finales) |
 | **Coefficient** | multiplie les points du jeu |
 | **Barème par place** | ex. `10, 7, 5, 3, 1` : points du 1er, 2e… ; au-delà : 0. Vide = joueurs classés − rang + 1 |
 | **Lien plateforme** | bouton « Ouvrir sur … » côté public ; à défaut, le lien du jeu dans le catalogue |
@@ -59,14 +62,29 @@ Classement du tournoi : chaque session terminée rapporte des points selon la pl
 Classement d'un tableau : vainqueur 1er, finaliste 2e, perdants des demi-finales ex æquo 3es,
 des quarts 5es… Tant que le tableau n'est pas terminé, un joueur encore en lice est classé comme
 s'il perdait son match en cours (place assurée) : le classement est provisoire.
-Si les inscrits d'une session changent, ses tableaux sont réinitialisés.
+Si les inscrits d'une session changent, ses tableaux et ses poules sont réinitialisés.
+
+### Poules puis finales (Mario Kart…)
+
+1. *Répartir en poules* : choisir le nombre de poules (ex. 2 poules de 6) ; la répartition peut être
+   corrigée joueur par joueur tant que les finales ne sont pas lancées.
+2. Saisir le score de chaque joueur dans sa poule (points de grand prix, temps ou place selon le type de
+   score du jeu). Un joueur laissé vide n'a pas joué : il n'est pas qualifié.
+3. *Lancer les finales* (par défaut, autant de finales que de poules) : les joueurs sont classés toutes
+   poules confondues, d'abord par place dans leur poule (les 1ers, puis les 2es…), puis par score, et
+   répartis dans l'ordre en finales de tailles égales. Avec 2 poules de 6 : les 3 premiers de chaque
+   poule jouent la finale principale (places 1 à 6), les autres la finale des perdants (places 7 à 12).
+4. Saisir les scores des finales. Classement du jeu : finale principale d'abord, puis les suivantes,
+   chacune selon son score. Avant les finales, le classement provisoire suit les poules.
+
+Pour corriger une poule après coup : *Supprimer les finales*, corriger, puis relancer les finales.
 
 ## Règles de classement
 
 | Niveau | Calcul |
 |---|---|
 | **Jeu (manche)** | Les scores sont triés selon le type du jeu : *le plus grand gagne*, *le plus petit gagne* (temps…) ou *place saisie directement*. Points = nombre de joueurs classés − rang + 1 (1er sur 10 → 10 pts, 10e → 1 pt), × coefficient du jeu. Un joueur sans score marque 0. |
-| **Session** | Somme des points des jeux. La place finale rapporte des points au tournoi : **25, 18, 15, 12, 10, 8, 6, 4, 2, 1**, puis 1 point de participation. |
+| **Session** | Somme des points des jeux. La place finale rapporte des points au tournoi : **25, 18, 15, 12, 10, 8, 6, 4, 2, 1**, puis 1 point de participation. Un participant **sans aucun score** dans la session est absent : non classé, 0 point, la session ne compte pas comme jouée. |
 | **Tournoi** | Somme des points de toutes ses sessions terminées (ou des N meilleures, réglable par tournoi). |
 
 - **Ex æquo** : même rang et mêmes points ; le rang suivant est sauté (1, 1, 3).
@@ -231,12 +249,13 @@ Sauvegarde : avec le PostgreSQL intégré, prévoir un `pg_dump` régulier, par 
 ## Structure
 
 ```
-prisma/schema.prisma        Modèle : Player, Tournament, Game, Session, SessionPlayer, Round, Result, BracketMatch
+prisma/schema.prisma        Modèle : Player, Tournament, Game, Session, SessionPlayer, Round, Result, BracketMatch, HeatEntry
 prisma/seed.ts              Données de démonstration
 helm/gamecupmanager/        Chart Helm
 docker-entrypoint.sh        Commandes de l'image : start, migrate, seed
 src/lib/ranking.ts          Calcul des classements (fonctions pures)
 src/lib/bracket.ts          Tableaux à élimination directe (fonctions pures, testées)
+src/lib/heats.ts            Poules puis finales (fonctions pures, testées)
 src/lib/standings.ts        Chargement depuis la base + calcul
 src/lib/auth.ts             Sessions admin (cookie signé), OAuth GitLab
 src/app/                    Pages publiques (/, /tournois, /tournois/[id], /sessions/[id], /sessions/[id]/live)

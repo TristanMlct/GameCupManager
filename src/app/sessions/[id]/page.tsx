@@ -101,7 +101,8 @@ export default async function SessionPage({
       <p className="muted small">
         Sur chaque jeu, un joueur gagne autant de points que de joueurs classés derrière lui, plus un (sur 10
         joueurs : 10 pts au 1er, 1 pt au 10e), multipliés par le coefficient du jeu — sauf si le jeu définit son
-        propre barème.
+        propre barème. Un joueur sans aucun score dans la session est absent : il n&apos;est pas classé et ne marque
+        pas de point au tournoi.
       </p>
       <SessionStandingsTable view={view} />
 

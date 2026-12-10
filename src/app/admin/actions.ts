@@ -20,6 +20,13 @@ import {
   setMatchResult,
   type BracketMatch,
 } from "@/lib/bracket";
+import {
+  FINALS_PHASE,
+  HEATS_PHASE,
+  assignHeats,
+  buildFinals,
+  type HeatEntry,
+} from "@/lib/heats";
 
 // ---------------------------------------------------------------------------
 // Utilitaires
@@ -51,7 +58,7 @@ const isFkError = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestEr
 const SCORE_TYPES: ScoreType[] = ["HIGHER_WINS", "LOWER_WINS", "RANK"];
 const STATUSES: SessionStatus[] = ["DRAFT", "UPCOMING", "IN_PROGRESS", "FINISHED"];
 const TOURNAMENT_STATUSES: TournamentStatus[] = ["DRAFT", "ACTIVE", "FINISHED"];
-const FORMATS: RoundFormat[] = ["RANKING", "BRACKET"];
+const FORMATS: RoundFormat[] = ["RANKING", "BRACKET", "HEATS"];
 
 /** Lien externe optionnel : vide → null, invalide → undefined (à signaler). */
 function optUrl(fd: FormData, key: string): string | null | undefined {
@@ -266,13 +273,22 @@ export async function setSessionPlayers(fd: FormData) {
   const sessionId = int(fd, "id");
   const playerIds = fd.getAll("playerIds").map(Number).filter(Number.isInteger);
 
-  // Un tableau est construit à partir des inscrits : si la liste change, il est réinitialisé.
+  // Tableaux et poules sont construits à partir des inscrits : si la liste change, ils sont réinitialisés.
   const before = new Set((await db.sessionPlayer.findMany({ where: { sessionId } })).map((p) => p.playerId));
   const changed = before.size !== playerIds.length || playerIds.some((id) => !before.has(id));
-  const hadBrackets = changed && (await db.bracketMatch.count({ where: { round: { sessionId } } })) > 0;
+  const hadBrackets =
+    changed &&
+    (await db.bracketMatch.count({ where: { round: { sessionId } } })) +
+      (await db.heatEntry.count({ where: { round: { sessionId } } })) >
+      0;
 
   await db.$transaction([
-    ...(changed ? [db.bracketMatch.deleteMany({ where: { round: { sessionId } } })] : []),
+    ...(changed
+      ? [
+          db.bracketMatch.deleteMany({ where: { round: { sessionId } } }),
+          db.heatEntry.deleteMany({ where: { round: { sessionId } } }),
+        ]
+      : []),
     db.result.deleteMany({ where: { round: { sessionId }, playerId: { notIn: playerIds } } }),
     db.sessionPlayer.deleteMany({ where: { sessionId, playerId: { notIn: playerIds } } }),
     db.sessionPlayer.createMany({
@@ -283,7 +299,7 @@ export async function setSessionPlayers(fd: FormData) {
   done(
     `/admin/sessions/${sessionId}`,
     `${playerIds.length} joueur(s) inscrit(s).` +
-      (hadBrackets ? " Les tableaux existants ont été réinitialisés : générez-les à nouveau." : ""),
+      (hadBrackets ? " Les tableaux et poules existants ont été réinitialisés : générez-les à nouveau." : ""),
   );
 }
 
@@ -329,7 +345,9 @@ export async function addRound(fd: FormData) {
     path,
     config.format === "BRACKET"
       ? "Jeu ajouté. Générez son tableau dans la section « Saisie des scores »."
-      : "Jeu ajouté à la session.",
+      : config.format === "HEATS"
+        ? "Jeu ajouté. Répartissez les joueurs en poules dans la section « Saisie des scores »."
+        : "Jeu ajouté à la session.",
     `manche-${round.id}`,
   );
 }
@@ -339,15 +357,16 @@ export async function updateRound(fd: FormData) {
   const id = int(fd, "id");
   const round = await db.round.findUniqueOrThrow({
     where: { id },
-    include: { _count: { select: { results: true, matches: true } } },
+    include: { _count: { select: { results: true, matches: true, heatEntries: true } } },
   });
   const path = `/admin/sessions/${round.sessionId}`;
   const config = parseRoundConfig(fd, path);
 
-  if (config.format !== round.format && (round._count.results > 0 || round._count.matches > 0)) {
+  const { results, matches, heatEntries } = round._count;
+  if (config.format !== round.format && results + matches + heatEntries > 0) {
     back(
       path,
-      { erreur: "Impossible de changer le format : ce jeu contient déjà des scores ou un tableau. Retirez-le puis ajoutez-le à nouveau." },
+      { erreur: "Impossible de changer le format : ce jeu contient déjà des scores, un tableau ou des poules. Retirez-le puis ajoutez-le à nouveau." },
       "jeux",
     );
   }
@@ -518,4 +537,116 @@ export async function saveMatch(fd: FormData) {
   }
   await saveBracket(roundId, updated);
   done(path, "Score enregistré.", anchor);
+}
+
+// ---------------------------------------------------------------------------
+// Poules puis finales (Mario Kart…)
+// ---------------------------------------------------------------------------
+
+async function loadHeatsRound(roundId: number) {
+  const round = await db.round.findUniqueOrThrow({
+    where: { id: roundId },
+    include: {
+      game: true,
+      heatEntries: true,
+      session: { include: { players: { orderBy: { registeredAt: "asc" } } } },
+    },
+  });
+  const path = `/admin/sessions/${round.sessionId}`;
+  const anchor = `manche-${roundId}`;
+  if (round.format !== "HEATS") back(path, { erreur: "Ce jeu n'est pas au format poules puis finales." }, anchor);
+  if (round.session.status === "FINISHED") back(path, { erreur: "La session est terminée : rouvrez-la d'abord." }, anchor);
+  return { round, path, anchor };
+}
+
+async function saveHeatEntries(roundId: number, phase: number, entries: HeatEntry[]) {
+  await db.$transaction([
+    db.heatEntry.deleteMany({ where: { roundId, phase } }),
+    db.heatEntry.createMany({ data: entries.map((e) => ({ roundId, ...e })) }),
+  ]);
+}
+
+/** Répartit les participants en poules (tirage au sort ou ordre d'inscription). Efface poules et finales. */
+export async function generateHeats(fd: FormData) {
+  await requireAdmin();
+  const { round, path, anchor } = await loadHeatsRound(int(fd, "roundId"));
+  if (round.heatEntries.some((e) => e.value !== null) && str(fd, "confirm") !== "yes") {
+    back(path, { erreur: "Des scores sont déjà saisis : cochez la confirmation pour refaire les poules." }, anchor);
+  }
+  const count = int(fd, "count");
+  const ids = round.session.players.map((p) => p.playerId);
+  if (str(fd, "seeding") !== "registration") {
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+  }
+  let entries: HeatEntry[];
+  try {
+    entries = assignHeats(ids, count);
+  } catch (e) {
+    back(path, { erreur: e instanceof Error ? e.message : "Répartition impossible." }, anchor);
+  }
+  await db.$transaction([
+    db.heatEntry.deleteMany({ where: { roundId: round.id } }),
+    db.heatEntry.createMany({ data: entries.map((e) => ({ roundId: round.id, ...e })) }),
+  ]);
+  done(path, `Joueurs répartis en ${count} poule(s).`, anchor);
+}
+
+/**
+ * Enregistre les scores d'une phase (champ `score_<joueur>`, vide = pas encore joué / absent) et,
+ * pour les poules, la poule de chaque joueur (`group_<joueur>`). Les poules sont figées une fois
+ * les finales lancées.
+ */
+export async function saveHeatScores(fd: FormData) {
+  await requireAdmin();
+  const { round, path, anchor } = await loadHeatsRound(int(fd, "roundId"));
+  const phase = int(fd, "phase") === FINALS_PHASE ? FINALS_PHASE : HEATS_PHASE;
+  if (phase === HEATS_PHASE && round.heatEntries.some((e) => e.phase === FINALS_PHASE)) {
+    back(path, { erreur: "Les finales sont lancées : supprimez-les pour modifier les poules." }, anchor);
+  }
+  const current = round.heatEntries.filter((e) => e.phase === phase);
+  const heatCount = Math.max(0, ...current.map((e) => e.group)) + 1;
+  const invalid: number[] = [];
+  const updated: HeatEntry[] = current.map((e) => {
+    const raw = fd.get(`score_${e.playerId}`);
+    let value = e.value;
+    if (raw !== null) {
+      const v = parseScore(String(raw));
+      if (v !== null && Number.isNaN(v)) invalid.push(e.playerId);
+      else value = v;
+    }
+    let group = e.group;
+    if (phase === HEATS_PHASE && fd.has(`group_${e.playerId}`)) {
+      const g = Number(fd.get(`group_${e.playerId}`));
+      if (Number.isInteger(g) && g >= 0 && g < heatCount) group = g;
+    }
+    return { phase, group, playerId: e.playerId, value };
+  });
+  if (invalid.length) back(path, { erreur: `Score invalide pour ${invalid.length} joueur(s).` }, anchor);
+  await saveHeatEntries(round.id, phase, updated);
+  done(path, phase === HEATS_PHASE ? "Poules enregistrées." : "Finales enregistrées.", anchor);
+}
+
+/** Compose les finales d'après les scores des poules : les meilleurs en finale principale, etc. */
+export async function generateFinals(fd: FormData) {
+  await requireAdmin();
+  const { round, path, anchor } = await loadHeatsRound(int(fd, "roundId"));
+  let finals: HeatEntry[];
+  try {
+    finals = buildFinals(round.heatEntries, round.game.scoreType, int(fd, "count"));
+  } catch (e) {
+    back(path, { erreur: e instanceof Error ? e.message : "Finales impossibles." }, anchor);
+  }
+  await saveHeatEntries(round.id, FINALS_PHASE, finals);
+  done(path, "Finales lancées : saisissez leurs scores.", anchor);
+}
+
+/** Supprime les finales (et leurs scores) pour pouvoir corriger les poules. */
+export async function deleteFinals(fd: FormData) {
+  await requireAdmin();
+  const { round, path, anchor } = await loadHeatsRound(int(fd, "roundId"));
+  await db.heatEntry.deleteMany({ where: { roundId: round.id, phase: FINALS_PHASE } });
+  done(path, "Finales supprimées.", anchor);
 }

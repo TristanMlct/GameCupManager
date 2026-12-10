@@ -100,11 +100,33 @@ describe("computeSessionStandings", () => {
     expect(s[2].byRound).toEqual({ 10: 3 });
   });
 
-  it("un joueur inscrit sans score est classé dernier avec 0 point", () => {
+  it("un joueur inscrit sans aucun score est absent : non classé, 0 point au tournoi", () => {
     const s = computeSessionStandings([1, 2], [
       { id: 1, coefficient: 1, scoreType: "HIGHER_WINS", results: [{ playerId: 1, value: 5 }] },
     ]);
-    expect(s[1]).toMatchObject({ playerId: 2, points: 0, rank: 2 });
+    expect(s[0]).toMatchObject({ playerId: 1, rank: 1, rankPoints: 25 });
+    expect(s[1]).toMatchObject({ playerId: 2, points: 0, rank: null, rankPoints: 0 });
+  });
+
+  it("un score nul compte comme une participation", () => {
+    const s = computeSessionStandings([1, 2], [
+      {
+        id: 1,
+        coefficient: 1,
+        scoreType: "HIGHER_WINS",
+        pointsTable: [1],
+        results: [
+          { playerId: 1, value: 5 },
+          { playerId: 2, value: 0 },
+        ],
+      },
+    ]);
+    expect(s[1]).toMatchObject({ playerId: 2, points: 0, rank: 2, rankPoints: 18 });
+  });
+
+  it("aucun score saisi : tout le monde est absent", () => {
+    const s = computeSessionStandings([1, 2], [{ id: 1, coefficient: 1, scoreType: "HIGHER_WINS", results: [] }]);
+    expect(s.every((x) => x.rank === null && x.rankPoints === 0)).toBe(true);
   });
 
   it("ignore les scores de joueurs non inscrits", () => {

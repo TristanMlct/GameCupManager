@@ -1,6 +1,8 @@
 import type { getSessionView } from "@/lib/standings";
+import { FINALS_PHASE } from "@/lib/heats";
 import { describeScoring, fmtNumber, fmtScore, linkHost, medal } from "@/lib/format";
 import { Bracket } from "./Bracket";
+import { Heats } from "./Heats";
 
 type View = NonNullable<Awaited<ReturnType<typeof getSessionView>>>;
 
@@ -26,8 +28,8 @@ export function SessionStandingsTable({ view, big = false }: { view: View; big?:
                 </th>
               ))}
             <th className="num">Points</th>
-            <th className="num" title="Points rapportés au classement général">
-              {finished ? "Pts général" : "Pts général (prov.)"}
+            <th className="num" title="Points rapportés au classement du tournoi">
+              {finished ? "Pts tournoi" : "Pts tournoi (prov.)"}
             </th>
           </tr>
         </thead>
@@ -35,10 +37,12 @@ export function SessionStandingsTable({ view, big = false }: { view: View; big?:
           {standings.map((s) => {
             const player = players.get(s.playerId);
             return (
-              <tr key={s.playerId} className={s.rank <= 3 ? `podium-${s.rank}` : ""}>
-                <td className="num rank">
-                  {medal(s.rank)} {s.rank}
-                </td>
+              <tr
+                key={s.playerId}
+                className={s.rank === null ? "absent" : s.rank <= 3 ? `podium-${s.rank}` : ""}
+                title={s.rank === null ? "Aucun score dans cette session : non classé" : undefined}
+              >
+                <td className="num rank">{s.rank === null ? <span className="muted">–</span> : <>{medal(s.rank)} {s.rank}</>}</td>
                 <td>
                   <strong>{player?.name}</strong>
                   {player?.team && !big && <span className="muted small"> · {player.team}</span>}
@@ -50,7 +54,7 @@ export function SessionStandingsTable({ view, big = false }: { view: View; big?:
                     </td>
                   ))}
                 <td className="num total">{fmtNumber(s.points)}</td>
-                <td className="num">{s.rankPoints}</td>
+                <td className="num">{s.rank === null ? <span className="muted">–</span> : s.rankPoints}</td>
               </tr>
             );
           })}
@@ -73,8 +77,16 @@ export function ExternalLink({ url }: { url: string | null }) {
 /** Détail d'une manche : tableau éventuel, scores bruts, rang et points. */
 export function RoundDetail({ round, players }: { round: View["rounds"][number]; players: View["players"] }) {
   const bracket = round.format === "BRACKET";
+  const heats = round.format === "HEATS";
+  /** Places déduites (tableau, poules) : pas de score brut à afficher */
+  const placed = bracket || heats;
+  const provisional =
+    (bracket && round.matches.some((m) => m.winnerId === null && m.playerAId && m.playerBId)) ||
+    (heats &&
+      (!round.heatEntries.some((e) => e.phase === FINALS_PHASE) ||
+        round.heatEntries.some((e) => e.phase === FINALS_PHASE && e.value === null)));
   return (
-    <div className={`card ${bracket ? "span-all" : ""}`} id={`manche-${round.id}`}>
+    <div className={`card ${placed ? "span-all" : ""}`} id={`manche-${round.id}`}>
       <div className="row-between">
         <h3>
           {round.position}. {round.game.name}
@@ -92,8 +104,16 @@ export function RoundDetail({ round, players }: { round: View["rounds"][number];
       )}
       {bracket && round.matches.length === 0 && <p className="muted small">Le tableau n&apos;a pas encore été tiré.</p>}
 
+      {heats && round.heatEntries.length > 0 && (
+        <Heats entries={round.heatEntries} players={players} scoreType={round.game.scoreType} unit={round.game.unit} />
+      )}
+      {heats && round.heatEntries.length === 0 && (
+        <p className="muted small">Les poules n&apos;ont pas encore été tirées.</p>
+      )}
+
+      {heats && round.ranked.length > 0 && <h4 className="heats-title">Classement du jeu</h4>}
       {round.ranked.length === 0 ? (
-        !bracket && <p className="muted small">Pas encore de score.</p>
+        !placed && <p className="muted small">Pas encore de score.</p>
       ) : (
         <table className="compact">
           <tbody>
@@ -102,7 +122,7 @@ export function RoundDetail({ round, players }: { round: View["rounds"][number];
                 <td className="num">{r.rank}</td>
                 <td>{players.get(r.playerId)?.name}</td>
                 <td className="num">
-                  {bracket ? "" : round.scoreType === "RANK" ? `${r.value}e` : fmtScore(r.value, round.game.unit)}
+                  {placed ? "" : round.scoreType === "RANK" ? `${r.value}e` : fmtScore(r.value, round.game.unit)}
                 </td>
                 <td className="num muted">{fmtNumber(r.points * round.coefficient)} pts</td>
               </tr>
@@ -110,8 +130,10 @@ export function RoundDetail({ round, players }: { round: View["rounds"][number];
           </tbody>
         </table>
       )}
-      {bracket && round.ranked.length > 0 && round.matches.some((m) => m.winnerId === null && m.playerAId && m.playerBId) && (
-        <p className="muted small">Classement provisoire : il évolue au fil des matchs.</p>
+      {provisional && round.ranked.length > 0 && (
+        <p className="muted small">
+          Classement provisoire : il évolue au fil {heats ? "des poules et des finales" : "des matchs"}.
+        </p>
       )}
     </div>
   );

@@ -83,7 +83,17 @@ kubectl -n gamecupmanager logs deploy/gamecupmanager -c migrate
 ```
 
 Les logs de `migrate` doivent indiquer les migrations appliquées (ou « No pending migrations »). Puis
-ouvrir `https://<url-de-l-app>/api/health` : la réponse attendue est `{"status":"ok","database":"ok"}`.
+ouvrir `https://<url-de-l-app>/api/health` : la réponse attendue est
+`{"status":"ok","database":"ok","version":"…"}`, où `version` est le tag ou le commit déployé.
+
+Pour comparer directement avec le dernier commit local :
+
+```bash
+git rev-parse --short HEAD
+```
+
+> Image construite à la main (sans la CI) : passer `--build-arg APP_VERSION=$(git rev-parse --short HEAD)`
+> à `docker build`, sinon `version` vaut `inconnue`.
 
 ### 1.5 En cas de problème : revenir en arrière
 

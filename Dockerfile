@@ -8,6 +8,9 @@
 # certificate ») : fournir le certificat racine de l'entreprise au build.
 # Il n'est utilisé que pendant le build et n'est pas copié dans l'image :
 #   docker build --secret id=corp_ca,src=./ca-entreprise.pem -t IMAGE .
+#
+# Toujours indiquer la version du code, pour pouvoir vérifier ce qui tourne :
+#   docker build --build-arg APP_VERSION=$(git rev-parse --short HEAD) -t IMAGE .
 
 ARG NODE_IMAGE=node:22-alpine
 
@@ -58,6 +61,12 @@ COPY --from=build --chown=node:node /app/dist/seed.js ./seed.js
 COPY --chmod=755 docker-entrypoint.sh ./
 # Seul répertoire où l'application écrit (monté en emptyDir sous Kubernetes)
 RUN mkdir -p .next/cache && chown node:node .next/cache
+# Version du code embarquée dans l'image, renvoyée par /api/health :
+#   docker build --build-arg APP_VERSION=$(git rev-parse --short HEAD) ...
+# (déclarée en dernier pour ne pas invalider le cache des étapes précédentes)
+ARG APP_VERSION=inconnue
+ENV APP_VERSION=$APP_VERSION
+LABEL org.opencontainers.image.revision=$APP_VERSION
 USER 1000
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

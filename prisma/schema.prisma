@@ -87,6 +87,11 @@ model Game {
   unit        String?
   /// Plateforme externe où se joue le jeu (valeur par défaut des manches)
   externalUrl String?
+  /// Réglages repris quand le jeu est ajouté à une session (modifiables ensuite dans la session)
+  defaultFormat      RoundFormat @default(RANKING)
+  defaultTeamSize    Int         @default(1)
+  defaultCoefficient Float       @default(1)
+  defaultPointsTable Float[]     @default([])
   createdAt   DateTime  @default(now())
   rounds      Round[]
 }

@@ -105,22 +105,34 @@ export async function deletePlayer(fd: FormData) {
 // Jeux
 // ---------------------------------------------------------------------------
 
+/** Champs d'un jeu du catalogue : identité et réglages par défaut (repris à l'ajout dans une session). */
+function parseGame(fd: FormData, path: string) {
+  const scoreType = str(fd, "scoreType") as ScoreType;
+  const name = str(fd, "name");
+  if (!name) back(path, { erreur: "Le nom est obligatoire." });
+  if (!SCORE_TYPES.includes(scoreType)) back(path, { erreur: "Type de score invalide." });
+  const config = parseRoundConfig(fd, path);
+  return {
+    data: {
+      name,
+      description: optStr(fd, "description"),
+      unit: optStr(fd, "unit"),
+      scoreType,
+      externalUrl: config.externalUrl,
+      defaultFormat: config.format,
+      defaultTeamSize: config.teamSize,
+      defaultCoefficient: config.coefficient,
+      defaultPointsTable: config.pointsTable,
+    },
+    config,
+  };
+}
+
 export async function saveGame(fd: FormData) {
   await requireAdmin();
   const path = "/admin/games";
   const id = fd.get("id") ? int(fd, "id") : null;
-  const scoreType = str(fd, "scoreType") as ScoreType;
-  const externalUrl = optUrl(fd, "externalUrl");
-  if (externalUrl === undefined) back(path, { erreur: "Lien invalide (http:// ou https:// attendu)." });
-  const data = {
-    name: str(fd, "name"),
-    description: optStr(fd, "description"),
-    unit: optStr(fd, "unit"),
-    externalUrl,
-    scoreType,
-  };
-  if (!data.name) back(path, { erreur: "Le nom est obligatoire." });
-  if (!SCORE_TYPES.includes(scoreType)) back(path, { erreur: "Type de score invalide." });
+  const { data } = parseGame(fd, path);
 
   try {
     if (id) await db.game.update({ where: { id }, data });
@@ -338,25 +350,60 @@ function parseRoundConfig(fd: FormData, path: string) {
   return { coefficient, pointsTable, externalUrl, format, teamSize: format === "BRACKET" ? teamSize : 1 };
 }
 
+/** Ajoute un jeu en fin de session, avec les réglages donnés, puis renvoie vers sa saisie. */
+async function appendRound(sessionId: number, gameId: number, config: RoundConfigInput, created?: string): Promise<never> {
+  const last = await db.round.aggregate({ where: { sessionId }, _max: { position: true } });
+  const round = await db.round.create({
+    data: { sessionId, gameId, position: (last._max.position ?? 0) + 1, ...config },
+  });
+  const next =
+    config.format === "BRACKET"
+      ? "Générez son tableau dans la section « Saisie des scores »."
+      : config.format === "HEATS"
+        ? "Répartissez les joueurs en poules dans la section « Saisie des scores »."
+        : "";
+  done(`/admin/sessions/${sessionId}`, `${created ?? "Jeu ajouté à la session."} ${next}`.trim(), `manche-${round.id}`);
+}
+
+type RoundConfigInput = {
+  format: RoundFormat;
+  teamSize: number;
+  coefficient: number;
+  pointsTable: number[];
+  externalUrl: string | null;
+};
+
+/** Ajoute un jeu du catalogue à une session, avec les réglages par défaut du jeu. */
 export async function addRound(fd: FormData) {
   await requireAdmin();
   const sessionId = int(fd, "sessionId");
-  const path = `/admin/sessions/${sessionId}`;
-  const config = parseRoundConfig(fd, path);
-
-  const last = await db.round.aggregate({ where: { sessionId }, _max: { position: true } });
-  const round = await db.round.create({
-    data: { sessionId, gameId: int(fd, "gameId"), position: (last._max.position ?? 0) + 1, ...config },
+  const game = await db.game.findUniqueOrThrow({ where: { id: int(fd, "gameId") } });
+  await appendRound(sessionId, game.id, {
+    format: game.defaultFormat,
+    teamSize: game.defaultTeamSize,
+    coefficient: game.defaultCoefficient,
+    pointsTable: game.defaultPointsTable,
+    // Lien : celui du catalogue s'applique tant que la session n'en définit pas d'autre.
+    externalUrl: null,
   });
-  done(
-    path,
-    config.format === "BRACKET"
-      ? "Jeu ajouté. Générez son tableau dans la section « Saisie des scores »."
-      : config.format === "HEATS"
-        ? "Jeu ajouté. Répartissez les joueurs en poules dans la section « Saisie des scores »."
-        : "Jeu ajouté à la session.",
-    `manche-${round.id}`,
-  );
+}
+
+/** Crée un jeu dans le catalogue depuis une session (avec ces réglages par défaut) et l'y ajoute. */
+export async function createGameAndAddRound(fd: FormData) {
+  await requireAdmin();
+  const sessionId = int(fd, "sessionId");
+  const path = `/admin/sessions/${sessionId}`;
+  const { data, config } = parseGame(fd, path);
+  let gameId: number;
+  try {
+    gameId = (await db.game.create({ data })).id;
+  } catch (e) {
+    if (isUniqueError(e)) {
+      back(path, { erreur: `Le jeu « ${data.name} » existe déjà dans le catalogue : choisissez-le dans la liste.` }, "jeux");
+    }
+    throw e;
+  }
+  await appendRound(sessionId, gameId, { ...config, externalUrl: null }, `Jeu « ${data.name} » créé et ajouté à la session.`);
 }
 
 export async function updateRound(fd: FormData) {

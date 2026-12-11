@@ -21,7 +21,9 @@ saisit les scores, la plateforme calcule et affiche les classements.
     participants (par défaut les inscrits du tournoi, ajustables), jeux, saisie des scores ;
   - **configuration de chaque jeu dans une session** : format (classement ou tableau),
     coefficient, barème de points par place, lien optionnel vers la plateforme externe ;
-  - catalogue de jeux réutilisables (type de score, unité, lien de plateforme par défaut) ;
+  - catalogue de jeux réutilisables : type de score, unité, et réglages par défaut (format, équipes,
+    coefficient, barème, lien) repris à chaque ajout dans une session ; un jeu peut aussi être créé
+    directement depuis une session ;
   - joueurs sans compte GitLab (saisis à la main).
 
 ## Tournois
@@ -57,6 +59,11 @@ Classement du tournoi : chaque session terminée rapporte des points selon la pl
 « sessions retenues ». Il n'y a plus de classement général : chaque tournoi a le sien.
 
 ### Configuration d'un jeu dans une session
+
+Ajouter un jeu à une session reprend les réglages par défaut du catalogue (ex. baby-foot : tableau en
+2 contre 2 ; Mario Kart : poules puis finales). On les ajuste ensuite pour cette session seulement
+(⚙ Configurer), sans toucher au catalogue ; le lien de plateforme de la session, s'il est renseigné
+(salle du jour), remplace celui du catalogue.
 
 | Réglage | Effet |
 |---|---|

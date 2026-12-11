@@ -1,19 +1,9 @@
 import { db } from "@/lib/db";
-import { SCORE_TYPE_LABELS } from "@/lib/format";
+import { FORMAT_BADGES, SCORE_TYPE_LABELS, describeScoring, fmtNumber } from "@/lib/format";
 import { Flash, type FlashParams } from "@/components/Flash";
+import { GameIdentityFields, RoundFields, gameDefaults } from "@/components/GameFields";
+import { ExternalLink } from "@/components/SessionStandings";
 import { deleteGame, saveGame } from "../actions";
-
-function ScoreTypeSelect({ value }: { value?: string }) {
-  return (
-    <select name="scoreType" defaultValue={value ?? "HIGHER_WINS"} aria-label="Type de score">
-      {Object.entries(SCORE_TYPE_LABELS).map(([k, label]) => (
-        <option key={k} value={k}>
-          {label}
-        </option>
-      ))}
-    </select>
-  );
-}
 
 export default async function GamesPage({ searchParams }: { searchParams: FlashParams }) {
   const games = await db.game.findMany({
@@ -25,102 +15,70 @@ export default async function GamesPage({ searchParams }: { searchParams: FlashP
     <>
       <h1>Catalogue de jeux</h1>
       <p className="muted">
-        Les jeux sont réutilisables d&apos;une session à l&apos;autre. Le type de score indique comment
-        départager les joueurs ; le lien de la plateforme (optionnel) est proposé par défaut aux joueurs, et
-        chaque session peut le remplacer (salle, partie…). Le barème et le format (classement ou tableau)
-        se règlent par jeu dans chaque session.
+        Un jeu se décrit une fois ici : comment départager les joueurs, et ses réglages par défaut (format,
+        équipes, barème, lien). Quand on l&apos;ajoute à une session, ces réglages sont repris tels quels ; on peut
+        les ajuster pour une session sans toucher au catalogue. Un jeu peut aussi être créé directement depuis une
+        session.
       </p>
       <Flash {...await searchParams} />
 
-      <form action={saveGame} className="card inline-form">
-        <label>
-          Nom
-          <input name="name" required placeholder="ex. Course de kart" />
-        </label>
-        <label>
-          Type de score
-          <ScoreTypeSelect />
-        </label>
-        <label>
-          Unité <span className="muted">(optionnel)</span>
-          <input name="unit" placeholder="pts, s, m…" size={6} />
-        </label>
-        <label className="grow">
-          Description <span className="muted">(optionnel)</span>
-          <input name="description" placeholder="Règles en une phrase" />
-        </label>
-        <label className="grow">
-          Plateforme <span className="muted">(lien, optionnel)</span>
-          <input name="externalUrl" type="url" placeholder="https://…" />
-        </label>
-        <button type="submit" className="primary">
-          Ajouter
-        </button>
-      </form>
+      <details className="card" open={games.length === 0}>
+        <summary>
+          <strong>+ Nouveau jeu</strong>
+        </summary>
+        <form action={saveGame} className="inline-form" style={{ marginTop: "0.6rem" }}>
+          <GameIdentityFields />
+          <RoundFields linkLabel="Lien plateforme par défaut" />
+          <button type="submit" className="primary">
+            Ajouter au catalogue
+          </button>
+        </form>
+      </details>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Nom</th>
-              <th>Type de score</th>
-              <th>Unité</th>
-              <th>Description</th>
-              <th>Plateforme</th>
-              <th className="num">Utilisé</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {games.map((g) => {
-              const f = `g-${g.id}`;
-              return (
-                <tr key={g.id}>
-                  <td>
-                    <form action={saveGame} id={f}>
-                      <input type="hidden" name="id" value={g.id} />
-                    </form>
-                    <input form={f} name="name" defaultValue={g.name} required aria-label="Nom" />
-                  </td>
-                  <td>
-                    <select form={f} name="scoreType" defaultValue={g.scoreType} aria-label="Type de score">
-                      {Object.entries(SCORE_TYPE_LABELS).map(([k, label]) => (
-                        <option key={k} value={k}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <input form={f} name="unit" defaultValue={g.unit ?? ""} size={6} aria-label="Unité" />
-                  </td>
-                  <td>
-                    <input form={f} name="description" defaultValue={g.description ?? ""} aria-label="Description" />
-                  </td>
-                  <td>
-                    <input form={f} name="externalUrl" type="url" defaultValue={g.externalUrl ?? ""} aria-label="Lien de la plateforme" placeholder="https://…" />
-                  </td>
-                  <td className="num">{g._count.rounds}×</td>
-                  <td className="actions">
-                    <button type="submit" form={f}>
-                      Enregistrer
-                    </button>
-                    {g._count.rounds === 0 && (
-                      <form action={deleteGame}>
-                        <input type="hidden" name="id" value={g.id} />
-                        <button type="submit" className="danger">
-                          Supprimer
-                        </button>
-                      </form>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {games.length === 0 && <p className="empty">Aucun jeu pour l&apos;instant.</p>}
+      {games.length === 0 ? (
+        <p className="empty">Aucun jeu pour l&apos;instant.</p>
+      ) : (
+        <div className="card">
+          {games.map((g) => (
+            <details key={g.id} className="round-config" id={`jeu-${g.id}`}>
+              <summary>
+                <strong>{g.name}</strong>
+                <span className="badge">{FORMAT_BADGES[g.defaultFormat]}</span>
+                {g.defaultFormat === "BRACKET" && g.defaultTeamSize > 1 && (
+                  <span className="badge">
+                    {g.defaultTeamSize} contre {g.defaultTeamSize}
+                  </span>
+                )}
+                {g.defaultCoefficient !== 1 && <span className="badge">×{fmtNumber(g.defaultCoefficient)}</span>}
+                <span className="muted small grow">
+                  {SCORE_TYPE_LABELS[g.scoreType]}
+                  {g.unit && ` (${g.unit})`} · {describeScoring(g.defaultPointsTable)} · utilisé {g._count.rounds}×
+                </span>
+                <ExternalLink url={g.externalUrl} />
+                <span className="small">⚙ Modifier</span>
+              </summary>
+              <form action={saveGame} className="inline-form">
+                <input type="hidden" name="id" value={g.id} />
+                <GameIdentityFields game={g} />
+                <RoundFields round={gameDefaults(g)} linkLabel="Lien plateforme par défaut" />
+                <button type="submit">Enregistrer</button>
+              </form>
+              <p className="muted small">
+                Les réglages par défaut s&apos;appliquent aux prochains ajouts dans une session ; les sessions où le
+                jeu est déjà présent gardent les leurs (sauf le lien, si la session n&apos;en définit pas).
+              </p>
+              {g._count.rounds === 0 && (
+                <form action={deleteGame} style={{ marginTop: "0.6rem" }}>
+                  <input type="hidden" name="id" value={g.id} />
+                  <button type="submit" className="danger">
+                    Supprimer
+                  </button>
+                </form>
+              )}
+            </details>
+          ))}
+        </div>
+      )}
     </>
   );
 }

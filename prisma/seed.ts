@@ -14,14 +14,21 @@ const PLAYERS = [
   ["Julien Faure", "Direction"],
 ] as const;
 
-const GAMES: { name: string; scoreType: ScoreType; unit?: string; description: string; externalUrl?: string }[] = [
+const GAMES: {
+  name: string;
+  scoreType: ScoreType;
+  unit?: string;
+  description: string;
+  externalUrl?: string;
+  defaultFormat?: "RANKING" | "BRACKET" | "HEATS";
+}[] = [
   { name: "Course de kart", scoreType: "RANK", description: "Grand prix sur console, place à l'arrivée" },
   { name: "Quiz culture G", scoreType: "HIGHER_WINS", unit: "pts", description: "20 questions" },
   { name: "Lancer de fléchettes", scoreType: "HIGHER_WINS", unit: "pts", description: "3 volées" },
   { name: "Puzzle chrono", scoreType: "LOWER_WINS", unit: "s", description: "Puzzle 100 pièces" },
   { name: "Mini-golf de bureau", scoreType: "LOWER_WINS", unit: "coups", description: "5 trous" },
   { name: "Quiz en ligne", scoreType: "HIGHER_WINS", unit: "pts", description: "Quiz sur smartphone", externalUrl: "https://kahoot.it" },
-  { name: "Babyfoot (tableau)", scoreType: "HIGHER_WINS", unit: "buts", description: "Matchs en 10 buts, élimination directe" },
+  { name: "Babyfoot (tableau)", scoreType: "HIGHER_WINS", unit: "buts", description: "Matchs en 10 buts, élimination directe", defaultFormat: "BRACKET" },
 ];
 
 // Générateur pseudo-aléatoire déterministe

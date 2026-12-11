@@ -162,11 +162,12 @@ kubectl -n gamecupmanager exec -i gamecupmanager-postgresql-0 -- psql -U gamecup
 
 Dans *Administration*, connecté avec un compte de `app.adminUsernames` :
 
-1. **Jeux** : créer le catalogue (*Baby-foot*, *Mario Kart*, *Blind test*, *Petit Bac*, *Skribbl*,
-   *GeoGuessr*…), type « le plus grand score gagne », unité `pts` ou `buts`.
+1. **Jeux** (*Catalogue de jeux*, ou *+ Nouveau jeu* directement depuis une session) : *Baby-foot*,
+   *Mario Kart*, *Blind test*, *Petit Bac*, *Skribbl*, *GeoGuessr*…, type « le plus grand score gagne »,
+   unité `pts` ou `buts`, avec leur format par défaut : *Tableau* en *2 contre 2* pour le baby-foot,
+   *Poules puis finales* pour Mario Kart, *Classement* pour les autres.
 2. **Tournois** : créer « Semaine 1 » et « Semaine 2 », puis leurs 4 sessions (une par jour). Ajouter à
-   chaque session ses jeux, avec le bon format : *Tableau* en *2 contre 2* pour le baby-foot, *Poules puis
-   finales* pour Mario Kart, *Classement* pour les autres.
+   chaque session ses jeux depuis la liste : leurs réglages par défaut sont repris, rien d'autre à régler.
 3. **Publier** les tournois, puis partager l'adresse d'inscription et `https://<url-de-l-app>/jouer`
    (*Tournoi → Liens à partager*).
 4. Chaque jour : renseigner le lien de la salle des jeux en ligne (*⚙ Configurer* le jeu), décocher les

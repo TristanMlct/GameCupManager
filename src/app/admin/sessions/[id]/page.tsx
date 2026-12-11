@@ -4,11 +4,11 @@ import { db } from "@/lib/db";
 import { getSessionView } from "@/lib/standings";
 import {
   FORMAT_BADGES,
-  FORMAT_LABELS,
   SCORE_TYPE_LABELS,
   describeScoring,
   fmtInput,
   fmtNumber,
+  linkHost,
   toDateInput,
 } from "@/lib/format";
 import { MAX_BRACKET_PLAYERS, MIN_BRACKET_PLAYERS, isPlayed } from "@/lib/bracket";
@@ -17,10 +17,12 @@ import { Flash, type FlashParams } from "@/components/Flash";
 import { Bracket } from "@/components/Bracket";
 import { Heats } from "@/components/Heats";
 import { FINALS_PHASE, MAX_HEATS } from "@/lib/heats";
-import { MAX_TEAM_SIZE, teamName, teamsOf } from "@/lib/teams";
+import { teamName, teamsOf } from "@/lib/teams";
+import { GameIdentityFields, RoundFields } from "@/components/GameFields";
 import { ExternalLink, SessionStandingsTable } from "@/components/SessionStandings";
 import {
   addRound,
+  createGameAndAddRound,
   createBracket,
   deleteBracket,
   deleteFinals,
@@ -52,63 +54,6 @@ const TRANSITIONS = {
   IN_PROGRESS: [{ status: "FINISHED", label: "🏁 Terminer la session (compte au classement)" }],
   FINISHED: [{ status: "IN_PROGRESS", label: "↩ Rouvrir la session" }],
 } as const;
-
-type RoundConfig = {
-  coefficient: number;
-  teamSize: number;
-  format: keyof typeof FORMAT_LABELS;
-  pointsTable: number[];
-  externalUrl: string | null;
-};
-
-/** Réglages d'un jeu dans une session : identiques à la création et à la modification. */
-function RoundFields({ round, gameLink }: { round?: RoundConfig; gameLink?: string | null }) {
-  return (
-    <>
-      <label>
-        Format
-        <select name="format" defaultValue={round?.format ?? "RANKING"}>
-          {Object.entries(FORMAT_LABELS).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Joueurs par équipe <span className="muted">(tableau)</span>
-        <select name="teamSize" defaultValue={round?.teamSize ?? 1}>
-          {Array.from({ length: MAX_TEAM_SIZE }, (_, k) => k + 1).map((k) => (
-            <option key={k} value={k}>
-              {k === 1 ? "Individuel" : `${k} contre ${k}`}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Coefficient
-        <input name="coefficient" defaultValue={round ? fmtInput(round.coefficient) : "1"} size={4} className="coef" />
-      </label>
-      <label className="grow">
-        Barème par place <span className="muted">(optionnel)</span>
-        <input
-          name="pointsTable"
-          defaultValue={round?.pointsTable.join(", ") ?? ""}
-          placeholder="ex. 10, 7, 5, 3, 1 — vide : joueurs classés − rang + 1"
-        />
-      </label>
-      <label className="grow">
-        Lien plateforme <span className="muted">(optionnel)</span>
-        <input
-          name="externalUrl"
-          type="url"
-          defaultValue={round?.externalUrl ?? ""}
-          placeholder={gameLink ?? "https://… (salle, partie, tableau externe)"}
-        />
-      </label>
-    </>
-  );
-}
 
 const PLACEHOLDER = { HIGHER_WINS: "score", LOWER_WINS: "ex. 1:23,4", RANK: "place" } as const;
 
@@ -295,29 +240,43 @@ export default async function AdminSessionPage({
             </div>
           </details>
         ))}
-        {games.length === 0 ? (
-          <p className="muted">
-            Le catalogue est vide. <Link href="/admin/games">Créer des jeux</Link>
-          </p>
-        ) : (
+        {games.length > 0 && (
           <form action={addRound} className="inline-form card-sub">
             <input type="hidden" name="sessionId" value={session.id} />
             <label className="grow">
-              Ajouter un jeu
+              Ajouter un jeu du catalogue
               <select name="gameId" required>
                 {games.map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.name}
+                    {g.name} — {FORMAT_BADGES[g.defaultFormat]}
+                    {g.defaultFormat === "BRACKET" && g.defaultTeamSize > 1 && `, ${g.defaultTeamSize} contre ${g.defaultTeamSize}`}
+                    {g.externalUrl && `, en ligne (${linkHost(g.externalUrl)})`}
                   </option>
                 ))}
               </select>
             </label>
-            <RoundFields />
             <button type="submit" className="primary">
               Ajouter
             </button>
+            <span className="muted small">
+              Ses réglages sont repris du catalogue ; ajustez-les ensuite pour cette session dans ⚙ Configurer.
+            </span>
           </form>
         )}
+        <details className="card-sub" open={games.length === 0}>
+          <summary>
+            <strong>+ Nouveau jeu</strong>{" "}
+            <span className="muted small">créé dans le catalogue et ajouté à cette session</span>
+          </summary>
+          <form action={createGameAndAddRound} className="inline-form" style={{ marginTop: "0.6rem" }}>
+            <input type="hidden" name="sessionId" value={session.id} />
+            <GameIdentityFields />
+            <RoundFields linkLabel="Lien plateforme par défaut" />
+            <button type="submit" className="primary">
+              Créer et ajouter
+            </button>
+          </form>
+        </details>
       </section>
 
       {/* ---------------- Scores ---------------- */}

@@ -16,13 +16,19 @@ FROM ${NODE_IMAGE} AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1 \
     CHECKPOINT_DISABLE=1 \
-    PRISMA_HIDE_UPDATE_MESSAGE=1
+    PRISMA_HIDE_UPDATE_MESSAGE=1 \
+    npm_config_fetch_retries=5 \
+    npm_config_fetch_retry_mintimeout=20000 \
+    npm_config_fetch_retry_maxtimeout=120000
 
 # --- Dépendances ---
 FROM base AS deps
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
+# Caches npm et Prisma partagés avec l'étape finale : rien n'y est retéléchargé.
 RUN --mount=type=secret,id=corp_ca \
+    --mount=type=cache,target=/root/.npm,sharing=locked \
+    --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
     if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi \
     && npm ci
 
@@ -36,10 +42,15 @@ RUN npm run build && npm run build:seed
 FROM base AS runner
 ENV NODE_ENV=production \
     PORT=3000
-# CLI Prisma (version identique à package.json) pour les migrations
+# CLI Prisma (version identique à package.json) pour les migrations.
+# Installée depuis les caches remplis par « npm ci » (réseau seulement si absent).
+COPY --from=deps /app/package.json /tmp/deps-done.json
 RUN --mount=type=secret,id=corp_ca \
+    --mount=type=cache,target=/root/.npm,sharing=locked \
+    --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
     if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi \
-    && npm install -g prisma@6.19.3 && npm cache clean --force
+    && npm install -g --prefer-offline prisma@6.19.3 \
+    && rm /tmp/deps-done.json
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/prisma ./prisma

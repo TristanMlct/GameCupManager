@@ -179,6 +179,15 @@ docker build --secret id=corp_ca,src=./ca-entreprise.pem -t IMAGE .
 CORP_CA_FILE=./ca-entreprise.pem docker compose up -d --build   # avec docker compose
 ```
 
+**Proxy HTTP explicite ou VPN** (erreur `ETIMEDOUT` pendant `npm ci` / `npm install`) :
+
+```bash
+# Le poste accède à Internet mais pas les conteneurs (VPN, MTU…) : utiliser le réseau de l'hôte
+docker build --network host -t IMAGE .
+# Proxy obligatoire : le transmettre au build (non conservé dans l'image)
+docker build --build-arg HTTPS_PROXY=http://proxy:3128 --build-arg HTTP_PROXY=http://proxy:3128 -t IMAGE .
+```
+
 L'argument de build `NODE_IMAGE` permet d'utiliser un miroir interne de l'image Node
 (ex. Dependency Proxy GitLab). Aucun paquet système n'est téléchargé pendant le build ;
 seuls le registry npm et les binaires Prisma (`binaries.prisma.sh`, ou un miroir via
